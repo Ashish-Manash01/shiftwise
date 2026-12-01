@@ -545,6 +545,237 @@ def apply(
     console.print(f"\nApplied {applied} of {len(fixes)} fix(es).")
 
 
+# --------------------------------------------------------------------------- optimize
+@app.command()
+def optimize(
+    baseline: Annotated[
+        str | None,
+        typer.Option(help="Reference model (default: optimize.baseline or models.from)."),
+    ] = None,
+    candidates: Annotated[
+        str | None, typer.Option(help="Comma-separated candidate models.")
+    ] = None,
+    cases: Annotated[Path | None, typer.Option(help="Cases file (default: data.source).")] = None,
+    fmt: Annotated[str | None, typer.Option("--format", "-f", help="Input format.")] = None,
+    sample: Annotated[int | None, typer.Option(help="Stratified sample size.")] = None,
+    no_cache: Annotated[
+        bool, typer.Option("--no-cache", help="Bypass the response cache.")
+    ] = False,
+    budget: Annotated[float | None, typer.Option(help="Override budget.max_budget_usd.")] = None,
+    yes: Annotated[
+        bool, typer.Option("--yes", "-y", help="Don't ask for budget confirmation.")
+    ] = False,
+    open_report: Annotated[
+        bool, typer.Option("--open", help="Open the HTML report when done.")
+    ] = False,
+    config: ConfigOpt = None,
+    verbose: VerboseOpt = False,
+) -> None:
+    """Rank candidate models by quality vs cost and recommend per-prompt routing."""
+    import asyncio
+
+    from shiftwise.core.budget import BudgetExceededError
+    from shiftwise.core.replay import estimate_cost
+    from shiftwise.optimize.optimizer import best_candidate, run_optimize
+    from shiftwise.pipeline import build_context
+    from shiftwise.providers.base import MissingAPIKeyError, ProviderError
+    from shiftwise.report import ReportData, report_dir, write_reports
+    from shiftwise.runner import finalize
+    from shiftwise.storage.db import new_run_id
+
+    cfg = _load(config, verbose)
+    if budget is not None:
+        cfg.budget.max_budget_usd = budget
+    base = baseline or cfg.optimize.baseline or cfg.models.from_
+    cands = (
+        [c.strip() for c in candidates.split(",") if c.strip()]
+        if candidates
+        else list(cfg.optimize.candidates)
+    )
+    if not base:
+        raise _fail("No baseline model. Pass --baseline or set models.from in shiftwise.yaml.")
+    if not cands:
+        raise _fail(
+            "No candidates. Pass --candidates a,b,c or set optimize.candidates in shiftwise.yaml."
+        )
+    loaded = _load_cases_or_fail(cfg, cases, fmt, sample)
+    if cfg.privacy.redact:
+        loaded = _redact(cfg, loaded)
+    ctx = build_context(cfg, use_cache=not no_cache)
+    est = estimate_cost(
+        loaded,
+        base,
+        cands,
+        ctx.pricing,
+        judge_model=cfg.models.judge,
+        use_judge=any("llm_judge" in cfg.comparators_for(p) for p in {c.prompt_id for c in loaded}),
+    )
+    cap = cfg.budget.max_budget_usd
+    _print_estimate(est)
+    if (
+        cap is not None
+        and est.total_usd > cap
+        and not yes
+        and not typer.confirm(
+            f"Estimated ${est.total_usd:.2f} exceeds the ${cap:.2f} budget. Continue?",
+            default=False,
+        )
+    ):
+        console.print("Aborted: nothing was sent.")
+        raise typer.Exit(EXIT_BUDGET)
+
+    run_id = new_run_id()
+    ctx.db.create_run(run_id, base, ",".join(cands), kind="optimize")
+    console.print(
+        f"Optimize run [bold]{run_id}[/]: {len(loaded)} case(s), baseline {base}, {len(cands)} candidate(s)"
+    )
+    try:
+        data, results_by_model = asyncio.run(
+            run_optimize(ctx, run_id, loaded, base, cands, use_cache=not no_cache)
+        )
+    except BudgetExceededError as e:
+        ctx.db.update_run(run_id, status="budget_exceeded")
+        raise _fail(str(e), EXIT_BUDGET) from e
+    except (MissingAPIKeyError, ProviderError) as e:
+        ctx.db.update_run(run_id, status="failed")
+        raise _fail(str(e)) from e
+
+    table = Table(title=f"Quality vs cost (baseline {base})")
+    for col in (
+        "model",
+        "quality",
+        "pass rate",
+        "judge",
+        "cost",
+        "vs baseline",
+        "p50 ms",
+        "pareto",
+    ):
+        table.add_column(col, justify="left" if col == "model" else "right")
+    for r in data["rows"]:
+        table.add_row(
+            r["model"] + (" (baseline)" if r["is_baseline"] else ""),
+            f"{r['quality']:.0%}",
+            f"{r['pass_rate']:.0%}",
+            "n/a" if r["judge_mean"] is None else f"{r['judge_mean']:.2f}",
+            "unknown" if r["cost_usd"] is None else f"${r['cost_usd']:.4f}",
+            "n/a" if r["cost_ratio"] is None else f"{r['cost_ratio']:.0%}",
+            f"{r['latency_p50_ms']:.0f}",
+            "*" if r["pareto"] else "",
+        )
+    console.print(table)
+    for h in data["headlines"]:
+        console.print(f"  - {h}")
+    console.print("\n[bold]Per-prompt routing[/]")
+    for p in data["per_prompt"]:
+        sav = f" (saves ${p['monthly_savings_usd']:,.2f}/month)" if p["monthly_savings_usd"] else ""
+        console.print(f"  {p['prompt_id']}: {p['reason']}{sav}")
+    if data["monthly_savings_usd"] is not None:
+        console.print(
+            f"Projected monthly savings with routing: [bold]${data['monthly_savings_usd']:,.2f}[/]"
+        )
+
+    best = best_candidate(data)
+    best_results = results_by_model[best]
+    summary = finalize(ctx, run_id, base, best, best_results, loaded, [], notes=data["notes"])
+    ctx.db.update_run(run_id, meta={"optimize": data, "candidates": cands})
+    write_reports(
+        cfg.base_dir, ReportData(summary, best_results, {c.id: c for c in loaded}, [], data)
+    )
+    html = report_dir(cfg.base_dir, run_id) / "report.html"
+    console.print(f"Report (detail for best candidate {best}): {html}")
+    if open_report:
+        import webbrowser
+
+        webbrowser.open(html.as_uri())
+
+
+# --------------------------------------------------------------------------- scan
+@app.command()
+def scan(
+    path: Annotated[Path, typer.Argument(help="File or directory to scan.")] = Path("."),
+    fail_within_days: Annotated[
+        int, typer.Option(help="Exit 1 if a model retires within N days.")
+    ] = 30,
+    live: Annotated[
+        bool,
+        typer.Option(
+            "--live", help="Use OpenAI's List Models API shutdown dates (needs OPENAI_API_KEY)."
+        ),
+    ] = False,
+    output: Annotated[str, typer.Option("--output", "-o", help="table | json")] = "table",
+    config: ConfigOpt = None,
+    verbose: VerboseOpt = False,
+) -> None:
+    """Find model ids in code and flag upcoming retirements and floating aliases."""
+    import json
+
+    from shiftwise.providers.base import MissingAPIKeyError
+    from shiftwise.scan.scanner import deprecations_meta, fetch_openai_shutdowns, should_fail
+    from shiftwise.scan.scanner import scan as do_scan
+
+    _setup_logging(verbose)
+    if not path.exists():
+        raise _fail(f"{path} does not exist.")
+    overrides = {}
+    if live:
+        try:
+            overrides = fetch_openai_shutdowns()
+        except MissingAPIKeyError as e:
+            raise _fail(str(e)) from e
+        except Exception as e:
+            err_console.print(
+                f"[yellow]--live lookup failed ({type(e).__name__}); using the bundled table.[/]"
+            )
+    findings = do_scan(path, fail_within_days=fail_within_days, overrides=overrides)
+    failed = should_fail(findings)
+    if output == "json":
+        print(
+            json.dumps(
+                {
+                    "findings": [f.to_dict() for f in findings],
+                    "fail": failed,
+                    **deprecations_meta(),
+                },
+                indent=2,
+            )
+        )
+        raise typer.Exit(EXIT_NO_GO if failed else EXIT_OK)
+    if not findings:
+        console.print(f"No known or floating model ids found in {path}.")
+        raise typer.Exit(EXIT_OK)
+    style = {"ERROR": "bold red", "WARN": "yellow", "INFO": "dim"}
+    table = Table(title=f"Model references in {path}")
+    for col in ("level", "location", "model", "retires", "days left", "replacement / note"):
+        table.add_column(col)
+    for f in findings:
+        level = (
+            "RETIRED"
+            if f.level == "ERROR"
+            else ("ALIAS" if f.kind == "floating_alias" else f.level)
+        )
+        days = "" if f.days_remaining is None else str(f.days_remaining)
+        extra = " · ".join(x for x in (f.replacement and f"-> {f.replacement}", f.note) if x)
+        table.add_row(
+            f"[{style[f.level]}]{level}[/]",
+            f"{f.path}:{f.line}",
+            f.model,
+            f.shutdown or "",
+            days,
+            extra,
+        )
+    console.print(table)
+    meta = deprecations_meta()
+    console.print(
+        f"[dim]Retirement data last verified {meta['last_verified']}; always confirm on the provider's deprecation page.[/]"
+    )
+    if failed:
+        console.print(
+            f"[bold red]Found retired models or retirements within {fail_within_days} days.[/]"
+        )
+    raise typer.Exit(EXIT_NO_GO if failed else EXIT_OK)
+
+
 # --------------------------------------------------------------------------- cache
 @cache_app.command("clear")
 def cache_clear(config: ConfigOpt = None, verbose: VerboseOpt = False) -> None:

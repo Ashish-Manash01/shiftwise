@@ -100,3 +100,22 @@ Places where the spec was ambiguous, and the simplest reasonable option chosen.
     inside the project directory, and only when the original prompt text appears in it exactly once
     (so prompts embedded in code are replaced in place). It shows the diff and asks for each fix;
     `--yes` is the explicit opt-out. Parameter suggestions are printed, never written.
+
+## Phase 5
+
+35. **Optimize quality score** = pass rate, averaged with the mean LLM-judge score when the judge
+    ran. The baseline is the reference (quality 1.0). The Pareto frontier excludes models with
+    unknown cost.
+36. **Per-prompt routing:** the cheapest candidate whose pass rate on that prompt is at least
+    `optimize.min_prompt_pass_rate` (default 0.95) *and* is cheaper than the baseline; otherwise
+    keep the baseline. Monthly savings = (baseline − recommended avg cost per call) × `monthly_calls`.
+37. **Optimize runs** are stored with `kind = "optimize"`. The summary/verdict describe the
+    best-quality candidate, and the full ranking lives in run metadata, so `shiftwise report`
+    can regenerate the chart.
+38. **Scan file types:** the spec's list plus `.tsx/.jsx/.mjs/.cjs/.yml`. Vendor/build
+    directories are skipped, and so are files over 2 MB.
+39. **Floating aliases:** ids ending in `-latest`, the Claude 4.5 short aliases (Appendix C.3),
+    and undated ids for which a dated snapshot appears in the retirement table (e.g. `gpt-4o`).
+    Aliases are warnings only: they never fail the build.
+40. **Scan exit code:** 1 when any referenced model is already retired (ERROR) or retires within
+    `--fail-within-days` (WARN). `--live` failures fall back to the bundled table with a warning.

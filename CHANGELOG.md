@@ -33,3 +33,6 @@ All notable changes to this project are documented here. Format: [Keep a Changel
   versioned fixer prompt, an overfitting guard and fix proposals in `.shiftwise/fixes/`.
 - `shiftwise run --fix`, `shiftwise fix <run_id>` and `shiftwise apply <run_id>` (diff + confirm,
   path-safe, in-place replacement).
+- Phase 5: `shiftwise optimize` (quality-vs-cost ranking, Pareto chart, per-prompt routing,
+  projected monthly savings) and `shiftwise scan` (bundled retirement table, optional OpenAI
+  `--live` shutdown dates, floating-alias warnings, CI exit codes, JSON output).

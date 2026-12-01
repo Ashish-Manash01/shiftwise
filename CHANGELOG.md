@@ -36,3 +36,13 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 - Phase 5: `shiftwise optimize` (quality-vs-cost ranking, Pareto chart, per-prompt routing,
   projected monthly savings) and `shiftwise scan` (bundled retirement table, optional OpenAI
   `--live` shutdown dates, floating-alias warnings, CI exit codes, JSON output).
+- Phase 6: Langfuse and Helicone ingestors; PII redactor (emails, phones incl. +91, Luhn-checked
+  cards, API keys, IPv4, custom regex) with stable placeholders; `--repeats` non-determinism
+  detection; composite GitHub Action with PR comments and `fail-on`; example workflow;
+  README, `docs/config.md`, `docs/ingest.md`.
+
+### Fixed (found by tests during development)
+- `json_structure` missed nested shape changes (DeepDiff `verbose_level=0` hides `values_changed`).
+- `scan` missed single-character model suffixes like `gpt-5` when checking floating aliases.
+- The redactor treated 5-part version strings as IPv4 addresses.
+- Printing the Markdown report crashed on Windows consoles using the cp1252 code page.

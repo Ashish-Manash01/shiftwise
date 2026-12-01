@@ -1,0 +1,163 @@
+name: Shiftwise migration check
+description: Replay your LLM test cases on a new model, compare, and comment the verdict on the PR.
+author: Shiftwise contributors
+branding:
+  icon: shuffle
+  color: blue
+
+inputs:
+  config:
+    description: Path to shiftwise.yaml
+    default: shiftwise.yaml
+  from:
+    description: Current model (provider/model). Defaults to models.from in the config.
+    default: ""
+  to:
+    description: Candidate model (provider/model). Defaults to models.to in the config.
+    default: ""
+  fail-on:
+    description: "When to fail the job: no_go (verdict NO_GO), high (any high/critical regression) or critical (any critical regression)"
+    default: no_go
+  budget:
+    description: Hard spend cap in USD for this run (overrides budget.max_budget_usd)
+    default: ""
+  extra-args:
+    description: Extra arguments for `shiftwise run` (e.g. "--sample 100 --fix")
+    default: ""
+  working-directory:
+    description: Directory to run in
+    default: "."
+  python-version:
+    description: Python version to use
+    default: "3.12"
+  shiftwise-version:
+    description: pip requirement for Shiftwise (e.g. "shiftwise==0.1.0"); "." installs from this repo
+    default: shiftwise
+  comment:
+    description: Post or update a PR comment with the Markdown summary (needs pull-requests write)
+    default: "true"
+  github-token:
+    description: Token used to comment on the PR
+    default: ${{ github.token }}
+
+outputs:
+  verdict:
+    description: GO, GO_WITH_FIXES or NO_GO
+    value: ${{ steps.result.outputs.verdict }}
+  pass-rate:
+    description: Fraction of cases that passed
+    value: ${{ steps.result.outputs.pass_rate }}
+  run-id:
+    description: Shiftwise run id
+    value: ${{ steps.result.outputs.run_id }}
+  report-dir:
+    description: Directory containing report.html, report.md and report.json
+    value: ${{ steps.result.outputs.report_dir }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install Shiftwise
+      shell: bash
+      run: |
+        if [ "${{ inputs.shiftwise-version }}" = "." ]; then
+          python -m pip install --quiet "${{ github.action_path }}"
+        else
+          python -m pip install --quiet "${{ inputs.shiftwise-version }}"
+        fi
+
+    - name: Run Shiftwise
+      id: run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        SW_CONFIG: ${{ inputs.config }}
+        SW_FROM: ${{ inputs.from }}
+        SW_TO: ${{ inputs.to }}
+        SW_BUDGET: ${{ inputs.budget }}
+        SW_EXTRA: ${{ inputs.extra-args }}
+      run: |
+        args=(run --yes --config "$SW_CONFIG")
+        [ -n "$SW_FROM" ] && args+=(--from "$SW_FROM")
+        [ -n "$SW_TO" ] && args+=(--to "$SW_TO")
+        [ -n "$SW_BUDGET" ] && args+=(--budget "$SW_BUDGET")
+        # shellcheck disable=SC2206
+        [ -n "$SW_EXTRA" ] && args+=($SW_EXTRA)
+        set +e
+        shiftwise "${args[@]}"
+        code=$?
+        set -e
+        echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+        # 0 = GO/GO_WITH_FIXES, 1 = NO_GO; anything else is a usage, config or budget error.
+        if [ "$code" -gt 1 ]; then
+          echo "::error::shiftwise run failed with exit code $code"
+          exit "$code"
+        fi
+
+    - name: Read results
+      id: result
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        SW_FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        python - <<'PY'
+        import json, os, pathlib
+        reports = sorted(pathlib.Path(".shiftwise/reports").glob("*/report.json"), key=lambda p: p.stat().st_mtime)
+        data = json.loads(reports[-1].read_text(encoding="utf-8"))
+        s = data["summary"]
+        sev = s["by_severity"]
+        fail_on = os.environ.get("SW_FAIL_ON", "no_go")
+        if fail_on == "critical":
+            should_fail = sev.get("critical", 0) > 0
+        elif fail_on == "high":
+            should_fail = sev.get("critical", 0) + sev.get("high", 0) > 0
+        else:
+            should_fail = s["verdict"] == "NO_GO"
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+            out.write(f"verdict={s['verdict']}\n")
+            out.write(f"pass_rate={s['pass_rate']:.4f}\n")
+            out.write(f"run_id={s['run_id']}\n")
+            out.write(f"report_dir={reports[-1].parent.resolve()}\n")
+            out.write(f"should_fail={'true' if should_fail else 'false'}\n")
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            summary.write((reports[-1].parent / "report.md").read_text(encoding="utf-8"))
+        PY
+
+    - name: Upload report
+      uses: actions/upload-artifact@v4
+      with:
+        name: shiftwise-report-${{ steps.result.outputs.run_id }}
+        path: ${{ steps.result.outputs.report_dir }}
+
+    - name: Comment on PR
+      if: ${{ inputs.comment == 'true' && github.event_name == 'pull_request' }}
+      uses: actions/github-script@v7
+      env:
+        REPORT_MD: ${{ steps.result.outputs.report_dir }}/report.md
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const fs = require("fs");
+          const marker = "<!-- shiftwise-report -->";
+          const body = fs.readFileSync(process.env.REPORT_MD, "utf8");
+          const { owner, repo } = context.repo;
+          const issue_number = context.issue.number;
+          const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+          const existing = comments.find((c) => c.body && c.body.includes(marker));
+          if (existing) {
+            await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+          } else {
+            await github.rest.issues.createComment({ owner, repo, issue_number, body });
+          }
+
+    - name: Enforce fail-on
+      if: ${{ steps.result.outputs.should_fail == 'true' }}
+      shell: bash
+      run: |
+        echo "::error::Shiftwise verdict ${{ steps.result.outputs.verdict }} breaches fail-on=${{ inputs.fail-on }}"
+        exit 1

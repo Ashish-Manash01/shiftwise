@@ -1,0 +1,62 @@
+# Copy to .github/workflows/shiftwise.yml in your repository.
+# Runs Shiftwise when a PR touches prompts or the model config, comments the verdict on the PR,
+# uploads the HTML report, and fails the check on a NO_GO verdict.
+name: Shiftwise
+
+on:
+  pull_request:
+    paths:
+      - "shiftwise.yaml"
+      - "prompts/**"
+      - "cases.jsonl"
+      - "src/**/llm/**"
+
+permissions:
+  contents: read
+  pull-requests: write   # to post/update the PR comment
+
+concurrency:
+  group: shiftwise-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  migration-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # Cache Shiftwise's response cache so unchanged cases are free on re-runs.
+      - uses: actions/cache@v4
+        with:
+          path: .shiftwise/cache.db
+          key: shiftwise-cache-${{ hashFiles('shiftwise.yaml', 'cases.jsonl', 'prompts/**') }}
+          restore-keys: shiftwise-cache-
+
+      - name: Shiftwise
+        id: shiftwise
+        uses: your-org/shiftwise@v0.1.0   # pin a release tag or commit SHA
+        with:
+          config: shiftwise.yaml
+          fail-on: no_go          # or: high | critical
+          budget: "5"             # hard USD cap for this job
+          extra-args: "--sample 200"
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+
+      - name: Show verdict
+        if: always()
+        run: echo "Verdict ${{ steps.shiftwise.outputs.verdict }} (pass rate ${{ steps.shiftwise.outputs.pass-rate }})"
+
+  # Optional: fail early if the code references retired or soon-to-retire models.
+  deprecation-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install shiftwise
+      - run: shiftwise scan . --fail-within-days 30

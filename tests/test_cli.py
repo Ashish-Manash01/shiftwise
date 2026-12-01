@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
@@ -145,6 +146,88 @@ def test_apply_without_fixes(quickstart: Path) -> None:
     runner.invoke(app, ["run", "--yes"])
     r = runner.invoke(app, ["apply", "latest"])
     assert r.exit_code == 2 and "no proposed fixes" in r.output
+
+
+def test_repeats_detect_nondeterminism(project: Path) -> None:
+    from shiftwise.storage.db import Database
+
+    (project / "shiftwise.yaml").write_text(
+        "models: {from: mock/gold, to: mock/gold+flaky}\ncomparators: {default: [json_valid]}\n"
+    )
+    lines = [
+        json.dumps(
+            {
+                "prompt_id": "j",
+                "messages": [{"role": "user", "content": f"case {i}"}],
+                "expected_output": json.dumps({"a": i}),
+            }
+        )
+        for i in range(3)
+    ]
+    (project / "c.jsonl").write_text("\n".join(lines) + "\n")
+    r = runner.invoke(app, ["run", "--yes", "--cases", "c.jsonl", "--repeats", "3"])
+    assert r.exit_code == 0, r.output  # mostly-passing flakiness is low severity
+    run = Database.for_project(project).list_runs()[0]
+    results = Database.for_project(project).load_results(run["run_id"])
+    assert all("NONDETERMINISTIC" in x.regression_types for x in results)
+    assert all(x.repeat_outcomes == [True, False, True] and x.severity == "low" for x in results)
+
+
+def test_run_with_redaction(project: Path) -> None:
+    from shiftwise.storage.db import Database
+
+    (project / "shiftwise.yaml").write_text(
+        "models: {from: mock/gold, to: mock/gold}\nprivacy:\n  redact: true\n"
+        "  custom_patterns: [{name: emp, regex: 'EMP-\\d{6}'}]\n"
+    )
+    (project / "c.jsonl").write_text(
+        '{"messages": [{"role": "user", "content": "I am EMP-123456, mail ann@example.com"}], "expected_output": "Hi ann@example.com"}\n'
+    )
+    r = runner.invoke(app, ["run", "--yes", "--cases", "c.jsonl"])
+    assert r.exit_code == 0, r.output
+    assert "Redacted:" in r.output and "EMAIL=2" in r.output and "ann@example.com" not in r.output
+    db = Database.for_project(project)
+    rid = db.list_runs()[0]["run_id"]
+    stored = db.load_cases(rid)[0].model_dump_json() + str(
+        [o["output"] for o in db.load_outputs(rid)]
+    )
+    assert "ann@example.com" not in stored and "EMP-123456" not in stored
+
+
+def test_ingest_redact(project: Path) -> None:
+    r = runner.invoke(
+        app, ["ingest", str(FIXTURES / "helicone_export.jsonl"), "--redact", "-o", "x.jsonl"]
+    )
+    assert r.exit_code == 0 and "EMAIL=" in r.output
+    assert "ann@example.com" not in (project / "x.jsonl").read_text()
+
+
+def test_safe_streams_on_legacy_codepage(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+    import sys
+
+    from shiftwise.cli import _safe_streams
+
+    buf = io.BytesIO()
+    legacy = io.TextIOWrapper(buf, encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", legacy)
+    monkeypatch.setattr(sys, "stderr", legacy)
+    _safe_streams()
+    legacy.write("verdict → 🔴 NO GO")  # would raise UnicodeEncodeError without the fix
+    legacy.flush()
+    assert buf.getvalue() == b"verdict ? ? NO GO"
+
+
+def test_action_and_workflow_are_valid_yaml() -> None:
+    import yaml
+
+    root = Path(__file__).parent.parent
+    action = yaml.safe_load((root / "action.yml").read_text(encoding="utf-8"))
+    assert action["runs"]["using"] == "composite"
+    assert {"config", "from", "to", "fail-on", "budget"} <= set(action["inputs"])
+    assert {"verdict", "pass-rate", "run-id"} <= set(action["outputs"])
+    wf = yaml.safe_load((root / "examples" / "github-workflow.yml").read_text(encoding="utf-8"))
+    assert "migration-check" in wf["jobs"]
 
 
 def test_run_budget_decline(quickstart: Path) -> None:

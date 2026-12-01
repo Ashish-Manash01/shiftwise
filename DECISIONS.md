@@ -119,3 +119,23 @@ Places where the spec was ambiguous, and the simplest reasonable option chosen.
     Aliases are warnings only: they never fail the build.
 40. **Scan exit code:** 1 when any referenced model is already retired (ERROR) or retires within
     `--fail-within-days` (WARN). `--live` failures fall back to the bundled table with a warning.
+
+## Phase 6
+
+41. **Langfuse:** only `GENERATION` observations are used (nested trace exports are flattened);
+    `prompt_id` = `promptName` → `metadata.prompt_id` → `name`.
+42. **Helicone:** reuses the OpenAI-chat translation on `request_body`/`response_body` (objects or
+    JSON strings); `prompt_id` comes from custom properties.
+43. **Redaction** runs before anything is sent or stored. Case ids are kept (they're truncated
+    hashes) so runs stay traceable. Raw provider payloads on logged baselines are dropped because
+    they can hold PII. Card numbers must pass the Luhn check, and IPv4 matches can't sit inside
+    longer dotted numbers (version strings).
+44. **Non-determinism (`--repeats K`):** if some repeats pass and others fail, the case gets
+    `NONDETERMINISTIC` plus the failing types. Severity is `low` when most repeats pass (likely
+    noise), otherwise the worst repeat's severity.
+45. **GitHub Action** is a composite action. It fails the job per `fail-on`
+    (`no_go` | `high` | `critical`), always uploads the report, writes the Markdown to the job
+    summary, and updates a single PR comment found by the `<!-- shiftwise-report -->` marker.
+    Usage/config/budget errors (exit ≥ 2) fail immediately.
+46. **Windows consoles:** stdout/stderr are reconfigured with `errors="replace"` so legacy code
+    pages (cp1252) print `?` instead of crashing on `→` or emoji in reports.

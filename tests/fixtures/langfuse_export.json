@@ -1,0 +1,39 @@
+{
+  "data": [
+    {
+      "id": "trace-1",
+      "name": "support-flow",
+      "observations": [
+        {"id": "span-1", "type": "SPAN", "name": "retrieve"},
+        {
+          "id": "gen-1",
+          "traceId": "trace-1",
+          "type": "GENERATION",
+          "name": "summarize",
+          "promptName": "summarize_ticket",
+          "model": "gpt-5",
+          "modelParameters": {"temperature": 0.2, "max_tokens": 200, "unknown_param": 1},
+          "input": [
+            {"role": "system", "content": "Summarize the ticket."},
+            {"role": "user", "content": "Invoice download fails with 500."}
+          ],
+          "output": {"role": "assistant", "content": "Invoice downloads return a 500 error."},
+          "usage": {"input": 25, "output": 9},
+          "latency": 1.25,
+          "tags": ["prod"]
+        }
+      ]
+    },
+    {
+      "id": "gen-2",
+      "type": "GENERATION",
+      "name": "classify",
+      "metadata": {"prompt_id": "classify_intent"},
+      "input": {"messages": [{"role": "user", "content": "Where is my order?"}], "tools": [{"type": "function", "function": {"name": "lookup_order", "parameters": {"type": "object"}}}]},
+      "output": {"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{"id": "c1", "function": {"name": "lookup_order", "arguments": "{}"}}]}}], "usage": {"prompt_tokens": 12, "completion_tokens": 4}}
+    },
+    {"id": "gen-3", "type": "GENERATION", "name": "plain", "input": "Say hello", "output": "Hello!", "usageDetails": {"promptTokens": 3, "completionTokens": 2}},
+    {"id": "gen-4", "type": "GENERATION", "name": "no-input", "input": null, "output": "x"},
+    {"id": "gen-5", "type": "GENERATION", "name": "no-output", "input": "Q?", "output": null}
+  ]
+}

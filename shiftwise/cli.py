@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import sys
 from pathlib import Path
@@ -161,17 +162,24 @@ def runs(
         console.print("No runs yet. Try [bold]shiftwise run[/].")
         return
     table = Table(title="Shiftwise runs")
-    for col in ("run id", "created", "kind", "from", "to", "status", "pass rate", "verdict"):
-        table.add_column(col)
+    table.add_column("run id (UTC time)", no_wrap=True)  # never truncate: users copy it
+    table.add_column("kind")
+    table.add_column("models", overflow="fold")
+    table.add_column("status")
+    table.add_column("pass", justify="right")
+    table.add_column("verdict", no_wrap=True)
     for r in rows:
         s = r.get("summary") or {}
         pr = s.get("pass_rate")
+        frm, to = r["from_model"] or "logs", r["to_model"] or ""
+        if r["kind"] == "optimize":
+            models = f"{frm} vs {len(to.split(','))} candidate(s)"
+        else:
+            models = f"{frm} -> {to}"
         table.add_row(
             r["run_id"],
-            r["created_at"],
             r["kind"],
-            r["from_model"] or "",
-            r["to_model"] or "",
+            models,
             r["status"],
             f"{pr:.0%}" if isinstance(pr, (int, float)) else "",
             s.get("verdict", ""),
@@ -788,8 +796,18 @@ def cache_clear(config: ConfigOpt = None, verbose: VerboseOpt = False) -> None:
     console.print(f"Cleared {n} cached response(s).")
 
 
+def _safe_streams() -> None:
+    """Never crash on characters the terminal's code page can't encode (e.g. cp1252 on Windows)."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            with contextlib.suppress(ValueError, OSError):
+                reconfigure(errors="replace")
+
+
 def main() -> None:
     """Console-script entry point."""
+    _safe_streams()
     app()
 
 

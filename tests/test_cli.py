@@ -114,6 +114,39 @@ def test_run_go_when_models_match(quickstart: Path) -> None:
     assert "Verdict: GO" in r.output
 
 
+def test_run_fix_then_apply(quickstart: Path) -> None:
+    r = runner.invoke(app, ["run", "--yes", "--fix"])
+    assert r.exit_code == 0, r.output
+    assert "GO_WITH_FIXES" in r.output and "resolved" in r.output
+    prompt_file = quickstart / "prompts" / "extract_invoice.system.txt"
+    before = prompt_file.read_text()
+    # Declining leaves the file untouched.
+    r = runner.invoke(app, ["apply", "latest"], input="n\n")
+    assert r.exit_code == 0 and "Skipped" in r.output and prompt_file.read_text() == before
+    assert "source file is unknown" in r.output  # get_weather has no source configured
+    # Accepting writes the fix to the configured source file only.
+    r = runner.invoke(app, ["apply", "latest"], input="y\n")
+    assert r.exit_code == 0 and "Updated" in r.output, r.output
+    assert "valid JSON only" in prompt_file.read_text()
+    r = runner.invoke(app, ["apply", "latest", "--yes"])
+    assert "Already applied" in r.output
+
+
+def test_fix_command_on_existing_run(quickstart: Path) -> None:
+    runner.invoke(app, ["run", "--yes"])
+    r = runner.invoke(app, ["fix", "latest"])
+    assert r.exit_code == 0, r.output
+    assert "Fix proposal" in r.output and "GO_WITH_FIXES" in r.output
+    r = runner.invoke(app, ["apply", "nope"])
+    assert r.exit_code == 2
+
+
+def test_apply_without_fixes(quickstart: Path) -> None:
+    runner.invoke(app, ["run", "--yes"])
+    r = runner.invoke(app, ["apply", "latest"])
+    assert r.exit_code == 2 and "no proposed fixes" in r.output
+
+
 def test_run_budget_decline(quickstart: Path) -> None:
     r = runner.invoke(app, ["run", "--budget", "0.000001"], input="n\n")
     assert r.exit_code == 3 and "nothing was sent" in r.output

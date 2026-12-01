@@ -437,6 +437,114 @@ def report(
         webbrowser.open(paths["html"].as_uri())
 
 
+# --------------------------------------------------------------------------- fix / apply
+@app.command()
+def fix(
+    run_id: Annotated[str, typer.Argument(help="Run id, unique prefix, or 'latest'.")] = "latest",
+    budget: Annotated[float | None, typer.Option(help="Override budget.max_budget_usd.")] = None,
+    config: ConfigOpt = None,
+    verbose: VerboseOpt = False,
+) -> None:
+    """Run the auto-fix agent on an existing run's regressions."""
+    import asyncio
+
+    from shiftwise.agents.fixer import run_fixer
+    from shiftwise.core.budget import BudgetExceededError
+    from shiftwise.pipeline import build_context
+    from shiftwise.providers.base import MissingAPIKeyError, ProviderError
+    from shiftwise.runner import finalize, print_summary
+
+    cfg = _load(config, verbose)
+    if budget is not None:
+        cfg.budget.max_budget_usd = budget
+    ctx = build_context(cfg)
+    rid = _resolve_run(ctx.db, run_id)
+    row = ctx.db.get_run(rid)
+    assert row is not None
+    if row["kind"] != "run" or not row.get("summary"):
+        raise _fail(f"Run {rid} has no comparison results to fix.")
+    to = row["to_model"]
+    cases = ctx.db.load_cases(rid)
+    results = ctx.db.load_results(rid, to)
+    try:
+        fixes = asyncio.run(run_fixer(ctx, rid, cases, results, to, console=console))
+    except BudgetExceededError as e:
+        raise _fail(str(e), EXIT_BUDGET) from e
+    except (MissingAPIKeyError, ProviderError) as e:
+        raise _fail(str(e)) from e
+    if not fixes:
+        console.print(
+            "Nothing to fix: no medium-or-worse regressions (or no fixer model configured)."
+        )
+    summary = finalize(
+        ctx,
+        rid,
+        row["from_model"] or "logs",
+        to,
+        results,
+        cases,
+        fixes,
+        notes=row["summary"].get("notes"),
+    )
+    print_summary(summary, console, cfg.base_dir)
+    for f in fixes:
+        console.print(f"Fix proposal: {f['fix_file']}")
+    raise typer.Exit(EXIT_NO_GO if summary.verdict == "NO_GO" else EXIT_OK)
+
+
+@app.command()
+def apply(
+    run_id: Annotated[str, typer.Argument(help="Run id, unique prefix, or 'latest'.")] = "latest",
+    yes: Annotated[
+        bool, typer.Option("--yes", "-y", help="Apply every valid fix without asking.")
+    ] = False,
+    config: ConfigOpt = None,
+    verbose: VerboseOpt = False,
+) -> None:
+    """Review proposed prompt fixes and apply the ones you accept."""
+    from rich.syntax import Syntax
+
+    from shiftwise.agents.apply import ApplyError, plan_apply, write_plan
+
+    cfg = _load(config, verbose)
+    db = Database.for_project(cfg.base_dir)
+    rid = _resolve_run(db, run_id)
+    fixes = db.load_fixes(rid)
+    if not fixes:
+        raise _fail(f"Run {rid} has no proposed fixes. Run `shiftwise fix {rid}` first.")
+    applied = 0
+    for f in fixes:
+        console.rule(f"[bold]{f['prompt_id']}")
+        if f.get("applied"):
+            console.print("Already applied.")
+            continue
+        try:
+            plan = plan_apply(cfg.base_dir, f)
+        except ApplyError as e:
+            console.print(f"[yellow]Can't apply automatically:[/] {e}")
+            if f.get("improved"):
+                console.print(f"Proposed prompt saved in {f.get('fix_file')}")
+            continue
+        if f.get("diff"):
+            console.print(Syntax(f["diff"], "diff", theme="ansi_dark", word_wrap=True))
+        b, a = f["before"], f["after"]
+        console.print(
+            f"fix set {b['fix_pass_rate']:.0%} -> {a['fix_pass_rate']:.0%}, "
+            f"holdout {b['holdout_pass_rate']:.0%} -> {a['holdout_pass_rate']:.0%}"
+        )
+        if f.get("params"):
+            console.print(f"[dim]Also suggested (apply in code): params {f['params']}[/]")
+        if yes or typer.confirm(f"Write this change to {plan.path}?", default=False):
+            write_plan(plan)
+            f["applied"] = True
+            db.save_fix(rid, f["prompt_id"], f)
+            applied += 1
+            console.print(f"[green]Updated[/] {plan.path}")
+        else:
+            console.print("Skipped.")
+    console.print(f"\nApplied {applied} of {len(fixes)} fix(es).")
+
+
 # --------------------------------------------------------------------------- cache
 @cache_app.command("clear")
 def cache_clear(config: ConfigOpt = None, verbose: VerboseOpt = False) -> None:

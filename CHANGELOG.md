@@ -29,3 +29,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 - Self-contained HTML report (light/dark, sortable tables, side-by-side drill-down),
   Markdown summary for PRs and full JSON results.
 - `shiftwise report <run_id>`.
+- Phase 4: auto-fix agent (diagnose → propose → validate on fix + holdout → select) with a
+  versioned fixer prompt, an overfitting guard and fix proposals in `.shiftwise/fixes/`.
+- `shiftwise run --fix`, `shiftwise fix <run_id>` and `shiftwise apply <run_id>` (diff + confirm,
+  path-safe, in-place replacement).

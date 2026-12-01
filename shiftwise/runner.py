@@ -255,12 +255,13 @@ def print_summary(summary: RunSummary, console: Console, base: Any) -> None:
         + f"   latency p50 {s.latency_p50_ms['baseline']:.0f} -> {s.latency_p50_ms['candidate']:.0f} ms"
     )
     table = Table(show_edge=False)
-    for col in ("prompt", "cases", "pass", "worst", "regressions"):
+    for col in ("prompt", "cases", "pass", "worst", "regressions", "auto-fix"):
         table.add_column(col)
     for pid, p in s.by_prompt.items():
         types = ", ".join(f"{k} x{v}" for k, v in p["regression_types"].items())
+        fixed = "[green]fixed[/]" if p.get("fixed") else ""
         table.add_row(
-            pid, str(p["total"]), f"{p['pass_rate']:.0%}", p["worst_severity"], types or "-"
+            pid, str(p["total"]), f"{p['pass_rate']:.0%}", p["worst_severity"], types or "-", fixed
         )
     console.print(table)
     out = report_dir(base, s.run_id)

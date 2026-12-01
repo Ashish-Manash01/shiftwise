@@ -77,3 +77,26 @@ Places where the spec was ambiguous, and the simplest reasonable option chosen.
     `ERROR`/critical, because the case can't be verified.
 27. **Semantic embeddings** are called directly (not through the cache/budget); their cost is
     negligible next to completions and isn't tracked.
+
+## Phase 4
+
+28. **What the fixer edits:** the system prompt (from the system-template file for prompts_dir
+    cases), or the user-message template when a prompts_dir case has no system template. For logs
+    without a system prompt the fixer may *add* one. If cases sharing a prompt_id have different
+    system prompts, the most common one is fixed and the rest are skipped (counted in `skipped_cases`).
+29. **Fix/holdout split:** all cases of a prompt are split with `fix.seed` and `fix.holdout_ratio`.
+    The fixer only sees examples from the fix set. Each revision is validated on the whole fix set
+    plus the holdout. Any revision that turns a previously passing holdout case into a failure is
+    rejected outright. A fix is `resolved` when every case of the prompt passes.
+30. **Selection:** best combined score (fix pass rate + holdout pass rate); ties keep the earlier
+    (smaller) prompt. The loop stops when everything passes, no revision improves, budget runs out,
+    or `max_iterations` is reached. Suggested `params` are validated together with the prompt.
+31. **Revisions must keep every `{{variable}}`** of the original prompt; others are rejected.
+32. **Verdict with fixes:** cases that pass with the selected revision are marked `fixed`. If every
+    high/critical case is fixed, the verdict is `GO_WITH_FIXES`. Pass rate stays the *pre-fix* rate.
+33. **Prompts with only `ERROR` regressions are not sent to the fixer:** provider errors aren't
+    prompt problems.
+34. **`shiftwise apply`** edits only `prompts.<id>.source` (or the prompts_dir template file), only
+    inside the project directory, and only when the original prompt text appears in it exactly once
+    (so prompts embedded in code are replaced in place). It shows the diff and asks for each fix;
+    `--yes` is the explicit opt-out. Parameter suggestions are printed, never written.

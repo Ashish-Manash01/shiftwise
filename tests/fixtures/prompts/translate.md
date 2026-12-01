@@ -1,0 +1,1 @@
+Translate to French: {{text}}

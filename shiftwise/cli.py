@@ -179,6 +179,223 @@ def runs(
     console.print(table)
 
 
+# --------------------------------------------------------------------------- helpers
+def _resolve_models(
+    cfg: Config, from_model: str | None, to_model: str | None
+) -> tuple[str | None, str]:
+    frm = from_model or cfg.models.from_
+    to = to_model or cfg.models.to
+    if not to:
+        raise _fail(
+            "No candidate model. Pass --to provider/model or set models.to in shiftwise.yaml."
+        )
+    return frm, to
+
+
+def _load_cases_or_fail(
+    cfg: Config, cases: Path | None, fmt: str | None, sample: int | None
+) -> list:  # type: ignore[type-arg]
+    from shiftwise.ingest.base import IngestError
+    from shiftwise.pipeline import load_run_cases
+
+    try:
+        loaded = load_run_cases(cfg, cases, fmt, sample)
+    except (IngestError, ConfigError) as e:
+        raise _fail(str(e)) from e
+    if not loaded:
+        raise _fail("No test cases found in the input.")
+    return loaded
+
+
+def _print_estimate(est: object) -> None:
+    from shiftwise.core.replay import Estimate
+
+    assert isinstance(est, Estimate)
+    table = Table(title="Cost estimate (approximate, no API calls made)")
+    for col in ("role", "model", "calls", "input tok", "output tok", "est. cost"):
+        table.add_column(col, justify="right" if col not in ("role", "model") else "left")
+    for r in est.rows:
+        model = r.model + (
+            f" (x{r.tokenizer_factor} tokenizer)" if r.tokenizer_factor != 1.0 else ""
+        )
+        cost = "unknown" if r.cost_usd is None else f"${r.cost_usd:.4f}"
+        table.add_row(
+            r.role, model, str(r.calls), f"{r.input_tokens:,}", f"{r.output_tokens:,}", cost
+        )
+    console.print(table)
+    console.print(f"Estimated total: [bold]${est.total_usd:.4f}[/]")
+    if est.unknown_models:
+        console.print(
+            f"[yellow]No price for {', '.join(est.unknown_models)}: cost unknown (add it under `pricing:`).[/]"
+        )
+
+
+# --------------------------------------------------------------------------- ingest
+@app.command("ingest")
+def ingest_cmd(
+    source: Annotated[Path, typer.Argument(help="Log file, CSV or prompts directory.")],
+    fmt: Annotated[
+        str | None,
+        typer.Option(
+            "--format", "-f", help="jsonl | openai_chat | csv | langfuse | helicone | prompts_dir"
+        ),
+    ] = None,
+    sample: Annotated[
+        int | None, typer.Option(help="Stratified sample size (by prompt_id).")
+    ] = None,
+    out: Annotated[Path, typer.Option("--out", "-o", help="Output JSONL path.")] = Path(
+        "cases.jsonl"
+    ),
+    redact: Annotated[bool, typer.Option("--redact", help="Scrub PII before writing.")] = False,
+    config: ConfigOpt = None,
+    verbose: VerboseOpt = False,
+) -> None:
+    """Normalize logs or test files into native cases.jsonl."""
+    from collections import Counter
+
+    from shiftwise.ingest.base import IngestError, detect_format, ingest, write_jsonl
+
+    cfg = _load(config, verbose)
+    try:
+        detected = fmt or detect_format(source) if source.exists() else fmt
+        cases = ingest(source, fmt, sample=sample, seed=cfg.data.seed, config=cfg)
+    except IngestError as e:
+        raise _fail(str(e)) from e
+    if redact or cfg.privacy.redact:
+        cases = _redact(cfg, cases)
+    write_jsonl(cases, out)
+    with_baseline = sum(1 for c in cases if c.baseline_output is not None)
+    by_prompt = Counter(c.prompt_id for c in cases)
+    console.print(f"Read [bold]{len(cases)}[/] case(s) as {detected} from {source}")
+    console.print(
+        f"  {len(by_prompt)} prompt(s): "
+        + ", ".join(f"{k} ({v})" for k, v in by_prompt.most_common(10))
+    )
+    console.print(f"  {with_baseline} case(s) include a logged baseline output")
+    console.print(f"[green]Wrote[/] {out}")
+
+
+def _redact(cfg: Config, cases: list) -> list:  # type: ignore[type-arg]
+    from shiftwise.privacy.redactor import Redactor
+
+    red = Redactor(cfg.privacy.custom_patterns)
+    cases = red.redact_cases(cases)
+    summary = red.summary()
+    if summary:
+        console.print("Redacted: " + ", ".join(f"{k}={v}" for k, v in sorted(summary.items())))
+    else:
+        console.print("Redaction on: nothing matched.")
+    return cases
+
+
+# --------------------------------------------------------------------------- estimate
+@app.command()
+def estimate(
+    from_model: Annotated[
+        str | None, typer.Option("--from", help="Current model (provider/model).")
+    ] = None,
+    to_model: Annotated[
+        str | None, typer.Option("--to", help="Candidate model (provider/model).")
+    ] = None,
+    cases: Annotated[Path | None, typer.Option(help="Cases file (default: data.source).")] = None,
+    fmt: Annotated[str | None, typer.Option("--format", "-f", help="Input format.")] = None,
+    sample: Annotated[int | None, typer.Option(help="Stratified sample size.")] = None,
+    repeats: Annotated[int | None, typer.Option(help="Runs per case.")] = None,
+    config: ConfigOpt = None,
+    verbose: VerboseOpt = False,
+) -> None:
+    """Estimate the cost of a run without calling any API."""
+    from shiftwise.core.replay import estimate_cost
+    from shiftwise.providers.pricing import PricingTable
+
+    cfg = _load(config, verbose)
+    frm, to = _resolve_models(cfg, from_model, to_model)
+    loaded = _load_cases_or_fail(cfg, cases, fmt, sample)
+    est = estimate_cost(
+        loaded,
+        frm,
+        [to],
+        PricingTable(cfg.pricing),
+        repeats=repeats or cfg.replay.repeats,
+        judge_model=cfg.models.judge,
+        use_judge=any("llm_judge" in cfg.comparators_for(p) for p in {c.prompt_id for c in loaded}),
+    )
+    console.print(f"{len(loaded)} case(s), {frm or 'logged baselines'} -> {to}")
+    _print_estimate(est)
+
+
+# --------------------------------------------------------------------------- run
+@app.command()
+def run(
+    from_model: Annotated[
+        str | None, typer.Option("--from", help="Current model (provider/model).")
+    ] = None,
+    to_model: Annotated[
+        str | None, typer.Option("--to", help="Candidate model (provider/model).")
+    ] = None,
+    cases: Annotated[Path | None, typer.Option(help="Cases file (default: data.source).")] = None,
+    fmt: Annotated[str | None, typer.Option("--format", "-f", help="Input format.")] = None,
+    sample: Annotated[int | None, typer.Option(help="Stratified sample size.")] = None,
+    repeats: Annotated[
+        int | None, typer.Option(help="Run each case K times to measure noise.")
+    ] = None,
+    fix: Annotated[
+        bool, typer.Option("--fix", help="Run the auto-fix agent on regressions.")
+    ] = False,
+    redact: Annotated[
+        bool, typer.Option("--redact", help="Scrub PII before sending anything.")
+    ] = False,
+    no_cache: Annotated[
+        bool, typer.Option("--no-cache", help="Bypass the response cache.")
+    ] = False,
+    budget: Annotated[float | None, typer.Option(help="Override budget.max_budget_usd.")] = None,
+    yes: Annotated[
+        bool, typer.Option("--yes", "-y", help="Don't ask for budget confirmation.")
+    ] = False,
+    open_report: Annotated[
+        bool, typer.Option("--open", help="Open the HTML report when done.")
+    ] = False,
+    config: ConfigOpt = None,
+    verbose: VerboseOpt = False,
+) -> None:
+    """Replay cases on the old and new model, compare, classify and report."""
+    from shiftwise.runner import execute_run
+
+    cfg = _load(config, verbose)
+    if budget is not None:
+        cfg.budget.max_budget_usd = budget
+    frm, to = _resolve_models(cfg, from_model, to_model)
+    loaded = _load_cases_or_fail(cfg, cases, fmt, sample)
+    if redact or cfg.privacy.redact:
+        loaded = _redact(cfg, loaded)
+    code = execute_run(
+        cfg,
+        loaded,
+        frm,
+        to,
+        repeats=repeats or cfg.replay.repeats,
+        use_cache=not no_cache,
+        fix=fix or cfg.fix.enabled,
+        yes=yes,
+        open_report=open_report,
+        console=console,
+        print_estimate=_print_estimate,
+    )
+    raise typer.Exit(code)
+
+
+# --------------------------------------------------------------------------- cache
+@cache_app.command("clear")
+def cache_clear(config: ConfigOpt = None, verbose: VerboseOpt = False) -> None:
+    """Delete every cached model response."""
+    from shiftwise.core.cache import ResponseCache
+    from shiftwise.storage.db import workspace_dir
+
+    cfg = _load(config, verbose)
+    n = ResponseCache(workspace_dir(cfg.base_dir) / "cache.db").clear()
+    console.print(f"Cleared {n} cached response(s).")
+
+
 def main() -> None:
     """Console-script entry point."""
     app()

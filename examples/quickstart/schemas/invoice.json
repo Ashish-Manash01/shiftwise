@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["invoice_number", "vendor", "total", "currency"],
+  "properties": {
+    "invoice_number": {"type": "string"},
+    "vendor": {"type": "string"},
+    "total": {"type": "number"},
+    "currency": {"type": "string", "minLength": 3, "maxLength": 3}
+  },
+  "additionalProperties": false
+}

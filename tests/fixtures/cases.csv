@@ -1,0 +1,5 @@
+prompt_id,system,user,expected_output,tags,baseline_output
+sentiment,Classify sentiment.,I love it,positive,critical;demo,
+sentiment,Classify sentiment.,I hate it,negative,,negative
+,,"Hello, world",,,
+summarize,,   ,,,

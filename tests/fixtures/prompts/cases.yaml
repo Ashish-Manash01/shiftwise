@@ -1,0 +1,9 @@
+summarize:
+  - ticket: "Login broken"
+    priority: high
+    product: Acme
+    expected_output: "Login is broken."
+  - {ticket: "Slow page", priority: low, product: Acme, tags: [perf]}
+translate:
+  cases:
+    - {text: "hello", params: {temperature: 0}}

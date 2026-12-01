@@ -1,0 +1,93 @@
+# Offline quickstart: every model here is the deterministic MockProvider.
+#   cd examples/quickstart
+#   shiftwise run --yes            # compare mock/gold -> mock/candidate
+#   shiftwise run --yes --fix      # ...and let the auto-fixer repair the broken prompts
+#   shiftwise optimize --yes       # rank cheaper candidates
+version: 1
+project: quickstart-demo
+
+models:
+  from: mock/gold          # plays the "old" model: returns the ideal answers
+  to: mock/candidate       # plays the "new" model: see the profile below
+  judge: mock/judge
+  fixer: mock/fixer
+  embedding: mock/embed
+
+providers:
+  mock:
+    type: mock
+    profiles:
+      # The new model breaks in realistic ways unless the prompt is more explicit.
+      candidate:
+        default: [gold]
+        latency_ms: 350
+        by_prompt:
+          extract_invoice: [break_json]   # wraps JSON in chatty prose
+          get_weather: [drop_tools]       # answers without calling the tool
+          summarize_ticket: [verbose]     # rambles on
+      # Two cheaper models for `shiftwise optimize`.
+      budget:
+        default: [gold]
+        latency_ms: 250
+        by_prompt:
+          summarize_ticket: [paraphrase]
+          extract_invoice: [rename_keys]
+      tiny:
+        default: [gold]
+        latency_ms: 150
+        by_prompt:
+          extract_invoice: [break_json]
+          get_weather: [drop_tools]
+          summarize_ticket: [terse]
+
+pricing:   # mock models aren't in the bundled price table, so price them here
+  mock/gold:      {input: 2.00, output: 10.00}
+  mock/candidate: {input: 1.00, output: 5.00}
+  mock/budget:    {input: 0.25, output: 1.25}
+  mock/tiny:      {input: 0.05, output: 0.25}
+  mock/judge:     {input: 0.00, output: 0.00}
+  mock/fixer:     {input: 0.00, output: 0.00}
+
+data:
+  source: ./cases.jsonl
+  format: jsonl
+
+replay:
+  concurrency: 8
+  repeats: 1
+
+budget:
+  max_budget_usd: 5
+
+comparators:
+  default: [json_valid, json_structure, tool_calls, semantic, llm_judge, refusal, length]
+  semantic_threshold: 0.85
+
+prompts:
+  extract_invoice:
+    tags: [critical]
+    comparators: [json_valid, json_structure, json_schema]
+    expected_schema: ./schemas/invoice.json
+    monthly_calls: 120000
+    source: ./prompts/extract_invoice.system.txt
+  get_weather:
+    comparators: [tool_calls]
+    monthly_calls: 50000
+  summarize_ticket:
+    comparators: [semantic, llm_judge, length]
+    monthly_calls: 400000
+  classify_sentiment:
+    comparators: [exact]
+    monthly_calls: 900000
+
+optimize:
+  candidates: [mock/candidate, mock/budget, mock/tiny]
+
+fix:
+  max_iterations: 3
+  candidates_per_iteration: 3
+  holdout_ratio: 0.3
+  seed: 42
+
+verdict:
+  go_threshold: 0.95

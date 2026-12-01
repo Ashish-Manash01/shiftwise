@@ -12,3 +12,13 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 - Deterministic `MockProvider` with composable behaviours, a judge, a fixer and embeddings.
 - `shiftwise init` and `shiftwise runs` commands.
 - Test fixture that blocks all real network access.
+- Phase 2: ingestors for native JSONL, OpenAI chat logs, CSV and prompt-template folders,
+  with near-duplicate removal and seeded stratified sampling.
+- Providers for OpenAI (Responses and Chat Completions), Anthropic, Google Gemini and any
+  OpenAI-compatible endpoint, with tool-call translation, retries and retired-model detection.
+- Pricing table with tiers, date schedules, config overrides, the Claude tokenizer factor and
+  the US-inference multiplier.
+- Async replay engine with concurrency, per-provider rate limits, a SQLite response cache and
+  a hard budget guard.
+- `shiftwise ingest`, `shiftwise estimate`, `shiftwise run` and `shiftwise cache clear`.
+- Offline quickstart example in `examples/quickstart`.

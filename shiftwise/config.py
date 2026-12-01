@@ -156,6 +156,12 @@ class FixConfig(_Base):
     temperature: float = 0.0
 
 
+class OptimizeConfig(_Base):
+    baseline: str | None = None  # defaults to models.from
+    candidates: list[str] = Field(default_factory=list)
+    min_prompt_pass_rate: float = 0.95  # a prompt is "safe" on a model at or above this
+
+
 class VerdictConfig(_Base):
     go_threshold: float = 0.95
     severity_overrides: dict[str, Literal["none", "low", "medium", "high", "critical"]] = Field(
@@ -175,6 +181,7 @@ class Config(_Base):
     comparators: ComparatorsConfig = Field(default_factory=ComparatorsConfig)
     prompts: dict[str, PromptConfig] = Field(default_factory=dict)
     fix: FixConfig = Field(default_factory=FixConfig)
+    optimize: OptimizeConfig = Field(default_factory=OptimizeConfig)
     verdict: VerdictConfig = Field(default_factory=VerdictConfig)
     pricing: dict[str, dict[str, Any]] = Field(default_factory=dict)  # per-model overrides
     judge_temperature: float = 0.0

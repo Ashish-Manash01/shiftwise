@@ -83,6 +83,7 @@ class ModelOutput(BaseModel):
     finish_reason: str | None = None
     input_tokens: int | None = None
     output_tokens: int | None = None
+    cached_input_tokens: int | None = None
     latency_ms: float | None = None
     cost_usd: float | None = None
     raw: dict[str, Any] | None = None

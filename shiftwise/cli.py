@@ -384,6 +384,59 @@ def run(
     raise typer.Exit(code)
 
 
+# --------------------------------------------------------------------------- report
+def _resolve_run(db: Database, ref: str) -> str:
+    run_id = db.resolve_run_id(ref)
+    if run_id is None:
+        raise _fail(f"No unique run matches '{ref}'. See `shiftwise runs`.")
+    return run_id
+
+
+@app.command()
+def report(
+    run_id: Annotated[str, typer.Argument(help="Run id, unique prefix, or 'latest'.")] = "latest",
+    fmt: Annotated[str, typer.Option("--format", "-f", help="html | md | json | all")] = "all",
+    open_report: Annotated[
+        bool, typer.Option("--open", help="Open the HTML report in a browser.")
+    ] = False,
+    config: ConfigOpt = None,
+    verbose: VerboseOpt = False,
+) -> None:
+    """Regenerate the report for a previous run."""
+    from shiftwise.core.models import RunSummary
+    from shiftwise.report import FORMATS, ReportData, write_reports
+
+    cfg = _load(config, verbose)
+    db = Database.for_project(cfg.base_dir)
+    rid = _resolve_run(db, run_id)
+    run_row = db.get_run(rid)
+    assert run_row is not None
+    if not run_row.get("summary"):
+        raise _fail(f"Run {rid} has no results yet (status: {run_row['status']}).")
+    if fmt != "all" and fmt not in FORMATS:
+        raise _fail(f"--format must be one of {', '.join(FORMATS)} or all")
+    summary = RunSummary.model_validate(run_row["summary"])
+    meta = run_row.get("meta") or {}
+    data = ReportData(
+        summary,
+        db.load_results(rid, summary.to_model)
+        if run_row["kind"] == "run"
+        else db.load_results(rid),
+        {c.id: c for c in db.load_cases(rid)},
+        db.load_fixes(rid),
+        meta.get("optimize"),
+    )
+    paths = write_reports(cfg.base_dir, data, FORMATS if fmt == "all" else (fmt,))
+    for p in paths.values():
+        console.print(f"[green]Wrote[/] {p}")
+    if fmt in ("md",):
+        console.print(paths["md"].read_text(encoding="utf-8"), markup=False, highlight=False)
+    if open_report and "html" in paths:
+        import webbrowser
+
+        webbrowser.open(paths["html"].as_uri())
+
+
 # --------------------------------------------------------------------------- cache
 @cache_app.command("clear")
 def cache_clear(config: ConfigOpt = None, verbose: VerboseOpt = False) -> None:

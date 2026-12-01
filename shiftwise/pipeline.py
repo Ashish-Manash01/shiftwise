@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
+from shiftwise.compare.base import CompareContext, run_comparators
 from shiftwise.config import Config, ConfigError
 from shiftwise.core.budget import BudgetTracker
 from shiftwise.core.cache import ResponseCache
-from shiftwise.core.models import TestCase
+from shiftwise.core.classifier import classify, combine_repeats
+from shiftwise.core.models import SEVERITY_ORDER, CaseResult, ModelOutput, TestCase
 from shiftwise.core.replay import ProgressFn, ReplayEngine, ReplayResult
 from shiftwise.ingest.base import ingest
 from shiftwise.providers.base import ProviderRegistry
@@ -101,3 +106,60 @@ async def replay_and_store(
             for k, out in enumerate(outs):
                 ctx.db.save_output(run_id, case_id, "candidate", model, out, repeat_idx=k)
     return result
+
+
+async def compare_case(
+    case: TestCase,
+    baseline: ModelOutput,
+    candidates: list[ModelOutput],
+    comp_ctx: CompareContext,
+) -> CaseResult:
+    """Compare every repeat of a candidate against the baseline and classify the case."""
+    cfg = comp_ctx.config
+    names = cfg.comparators_for(case.prompt_id)
+    per_repeat = []
+    notes: dict[str, Any] = {}
+    for cand in candidates:
+        comps = await run_comparators(case, baseline, cand, names, comp_ctx)
+        types, sev, n = classify(case, baseline, cand, comps, cfg.verdict.severity_overrides)
+        notes.update(n)
+        per_repeat.append((types, sev, comps))
+    types, sev, comps, outcomes = combine_repeats(per_repeat)
+    worst = max(range(len(per_repeat)), key=lambda i: SEVERITY_ORDER[per_repeat[i][1]])
+    return CaseResult(
+        case_id=case.id,
+        prompt_id=case.prompt_id,
+        baseline=baseline,
+        candidate=candidates[worst],
+        comparisons=comps,
+        regression_types=types,
+        severity=sev,
+        tags=list(case.tags),
+        repeat_outcomes=outcomes if len(candidates) > 1 else [],
+        notes=notes,
+    )
+
+
+async def compare_all(
+    ctx: Context,
+    cases: list[TestCase],
+    baselines: dict[str, ModelOutput],
+    candidates: dict[str, list[ModelOutput]],
+    to_model: str,
+    on_result: Callable[[CaseResult], None] | None = None,
+) -> list[CaseResult]:
+    """Compare and classify all cases for one candidate model (judge calls run concurrently)."""
+    comp_ctx = CompareContext(config=ctx.cfg, engine=ctx.engine, candidate_model=to_model)
+
+    async def one(case: TestCase) -> CaseResult:
+        res = await compare_case(
+            case,
+            baselines[case.id],
+            candidates.get(case.id) or [ModelOutput(error="missing output")],
+            comp_ctx,
+        )
+        if on_result:
+            on_result(res)
+        return res
+
+    return list(await asyncio.gather(*(one(c) for c in cases)))

@@ -82,6 +82,38 @@ def test_run_stores_outputs(quickstart: Path) -> None:
     assert r.exit_code == 0 and "mock" in r.output
 
 
+def test_run_full_report_and_verdict(quickstart: Path) -> None:
+    from shiftwise.storage.db import Database
+
+    r = runner.invoke(app, ["run", "--yes"])
+    assert r.exit_code == 1, r.output  # NO_GO -> exit 1
+    assert "NO_GO" in r.output and "extract_invoice" in r.output
+    db = Database.for_project(quickstart)
+    run = db.list_runs()[0]
+    assert run["status"] == "done" and run["summary"]["verdict"] == "NO_GO"
+    s = run["summary"]
+    assert s["by_regression_type"]["FORMAT_BROKEN"] == 6
+    assert s["by_regression_type"]["TOOL_CALL_MISSING"] == 5
+    assert s["by_prompt"]["classify_sentiment"]["pass_rate"] == 1.0
+    html = quickstart / ".shiftwise" / "reports" / run["run_id"] / "report.html"
+    assert html.exists() and "NO GO" in html.read_text(encoding="utf-8")
+
+    r = runner.invoke(app, ["report", "latest", "--format", "md"])
+    assert r.exit_code == 0 and "<!-- shiftwise-report -->" in r.output
+    r = runner.invoke(app, ["report", run["run_id"][:15], "--format", "json"])
+    assert r.exit_code == 0 and "report.json" in r.output
+    r = runner.invoke(app, ["report", "nope"])
+    assert r.exit_code == 2
+    r = runner.invoke(app, ["report", "latest", "--format", "pdf"])
+    assert r.exit_code == 2
+
+
+def test_run_go_when_models_match(quickstart: Path) -> None:
+    r = runner.invoke(app, ["run", "--yes", "--to", "mock/gold"])
+    assert r.exit_code == 0, r.output
+    assert "Verdict: GO" in r.output
+
+
 def test_run_budget_decline(quickstart: Path) -> None:
     r = runner.invoke(app, ["run", "--budget", "0.000001"], input="n\n")
     assert r.exit_code == 3 and "nothing was sent" in r.output

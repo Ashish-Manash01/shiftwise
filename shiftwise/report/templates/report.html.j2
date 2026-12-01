@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shiftwise: {{ s.from_model }} → {{ s.to_model }} ({{ s.verdict }})</title>
+<style>
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1f23; --muted: #626873; --line: #e3e3df;
+  --soft: #f1f1ee; --accent: #3b5bdb;
+  --go: #1f8a4c; --go-bg: #e3f4ea; --warn: #a86400; --warn-bg: #fdf0d9; --bad: #c0362c; --bad-bg: #fbe5e2;
+  --sev-none: #9aa1ab; --sev-low: #6b8fd6; --sev-medium: #d4a017; --sev-high: #e0703a; --sev-critical: #c0362c;
+  --add: #e3f4ea; --add-ink: #1f6b3d; --del: #fbe5e2; --del-ink: #9b2a22;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131417; --panel: #1b1d21; --ink: #e8e9eb; --muted: #9ba1ab; --line: #2c2f35; --soft: #22252a;
+    --accent: #8ea6ff;
+    --go: #5fd38f; --go-bg: #173524; --warn: #f0b85a; --warn-bg: #3a2c12; --bad: #ff8a7e; --bad-bg: #3d1b18;
+    --add: #173524; --add-ink: #8fe0ae; --del: #3d1b18; --del-ink: #ffb0a7;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 32px 20px 64px; }
+h1 { font-size: 22px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+h2 { font-size: 17px; margin: 36px 0 12px; font-weight: 650; }
+h3 { font-size: 15px; margin: 0; }
+code, pre { font-family: var(--mono); font-size: 13px; }
+.muted { color: var(--muted); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+header.panel { display: grid; gap: 18px; }
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.models { font-family: var(--mono); font-size: 14px; }
+.models .arrow { color: var(--muted); margin: 0 6px; }
+.badge { display: inline-block; padding: 6px 14px; border-radius: 999px; font-weight: 700; font-size: 14px; letter-spacing: 0.02em; }
+.badge.GO { background: var(--go-bg); color: var(--go); }
+.badge.GO_WITH_FIXES { background: var(--warn-bg); color: var(--warn); }
+.badge.NO_GO { background: var(--bad-bg); color: var(--bad); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.tile { background: var(--soft); border-radius: 8px; padding: 12px 14px; }
+.tile .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.tile .v { font-size: 22px; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.tile .s { font-size: 12.5px; color: var(--muted); }
+.good { color: var(--go); } .bad { color: var(--bad); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+.stack { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--soft); margin: 6px 0 12px; }
+.stack span { display: block; height: 100%; }
+.sev-none { background: var(--sev-none); } .sev-low { background: var(--sev-low); } .sev-medium { background: var(--sev-medium); }
+.sev-high { background: var(--sev-high); } .sev-critical { background: var(--sev-critical); }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+.bars { display: grid; gap: 7px; }
+.bar { display: grid; grid-template-columns: 170px 1fr 34px; align-items: center; gap: 10px; font-size: 13px; }
+.bar .track { background: var(--soft); border-radius: 4px; height: 10px; overflow: hidden; }
+.bar .fill { background: var(--accent); height: 100%; border-radius: 4px; }
+.bar code { font-size: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; white-space: nowrap; }
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable::after { content: " ↕"; opacity: 0.4; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tr:last-child td { border-bottom: none; }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff; }
+.pill.none { background: var(--sev-none); } .pill.low { background: var(--sev-low); } .pill.medium { background: var(--sev-medium); color: #1d1f23; }
+.pill.high { background: var(--sev-high); } .pill.critical { background: var(--sev-critical); }
+.tag { display: inline-block; font-family: var(--mono); font-size: 11.5px; background: var(--soft); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; margin: 1px 2px 1px 0; }
+details.prompt { margin-top: 12px; }
+details > summary { cursor: pointer; list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+details.prompt > summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+details.prompt > summary::before { content: "▸"; color: var(--muted); margin-right: 4px; }
+details.prompt[open] > summary::before { content: "▾"; }
+details.prompt > summary .name { flex: 1; font-family: var(--mono); font-weight: 600; }
+.case { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+.case-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; font-size: 13.5px; }
+.input { background: var(--soft); border-radius: 6px; padding: 8px 10px; font-size: 13px; margin-bottom: 10px; }
+.input b { font-weight: 600; color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; }
+.sbs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 760px) { .sbs { grid-template-columns: 1fr; } }
+.out { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.out .h { background: var(--soft); padding: 5px 10px; font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+.out pre { margin: 0; padding: 10px; white-space: pre-wrap; word-break: break-word; max-height: 300px; overflow: auto; }
+.out .err { color: var(--bad); }
+.comps { margin-top: 10px; font-size: 13px; }
+.comps td, .comps th { padding: 5px 8px; }
+.comps pre { margin: 0; white-space: pre-wrap; font-size: 12px; color: var(--muted); max-height: 160px; overflow: auto; }
+.ok { color: var(--go); font-weight: 600; } .fail { color: var(--bad); font-weight: 600; }
+.diff { border: 1px solid var(--line); border-radius: 6px; overflow: auto; margin: 10px 0; }
+.diff div { font-family: var(--mono); font-size: 12.5px; padding: 1px 10px; white-space: pre-wrap; word-break: break-word; }
+.diff .add { background: var(--add); color: var(--add-ink); } .diff .del { background: var(--del); color: var(--del-ink); }
+.diff .hunk, .diff .meta { color: var(--muted); }
+.fix { margin-top: 12px; }
+.fix .meta-row { display: flex; flex-wrap: wrap; gap: 18px; font-size: 13.5px; margin-top: 6px; }
+.chart { width: 100%; max-width: 680px; height: auto; display: block; }
+.chart .plot { fill: var(--soft); }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .tick { fill: var(--muted); font-size: 11px; }
+.chart .axis { fill: var(--muted); font-size: 12px; }
+.chart .label { fill: var(--ink); font-size: 12px; font-family: var(--mono); }
+.chart .pt { fill: var(--sev-none); stroke: var(--panel); stroke-width: 2; }
+.chart .pt.pareto { fill: var(--accent); }
+.chart .pt.baseline { fill: var(--warn); }
+.chart .frontier { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; }
+.notes li { margin: 3px 0; }
+footer { margin-top: 40px; font-size: 12.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<header class="panel">
+  <div class="top">
+    <div>
+      <h1>Migration check</h1>
+      <div class="models"><span>{{ s.from_model }}</span><span class="arrow">→</span><span>{{ s.to_model }}</span></div>
+    </div>
+    <span class="badge {{ s.verdict }}">{{ s.verdict | replace("_", " ") }}</span>
+  </div>
+  <div class="tiles">
+    <div class="tile"><div class="k">Pass rate</div><div class="v">{{ "%.0f" | format(s.pass_rate * 100) }}%</div><div class="s">{{ s.total_cases - s.by_severity.get("medium",0) - s.by_severity.get("high",0) - s.by_severity.get("critical",0) }} of {{ s.total_cases }} cases</div></div>
+    <div class="tile"><div class="k">Cost change</div><div class="v {% if cost_delta is not none %}{{ 'good' if cost_delta <= 0 else 'bad' }}{% endif %}">{{ cost_delta | pct }}</div><div class="s">{{ s.cost_baseline_usd | money }} → {{ s.cost_candidate_usd | money }}{% if s.cost_unknown %} · partly unknown{% endif %}</div></div>
+    <div class="tile"><div class="k">Latency p50</div><div class="v {% if p50_delta is not none %}{{ 'good' if p50_delta <= 0 else 'bad' }}{% endif %}">{{ p50_delta | pct }}</div><div class="s">{{ "%.0f" | format(s.latency_p50_ms.baseline) }} → {{ "%.0f" | format(s.latency_p50_ms.candidate) }} ms</div></div>
+    <div class="tile"><div class="k">Latency p95</div><div class="v {% if p95_delta is not none %}{{ 'good' if p95_delta <= 0 else 'bad' }}{% endif %}">{{ p95_delta | pct }}</div><div class="s">{{ "%.0f" | format(s.latency_p95_ms.baseline) }} → {{ "%.0f" | format(s.latency_p95_ms.candidate) }} ms</div></div>
+  </div>
+</header>
+
+<h2>Breakdown</h2>
+<div class="grid2">
+  <section class="panel">
+    <h3>By severity</h3>
+    <div class="stack">
+      {% for sev in ["critical", "high", "medium", "low", "none"] %}{% set n = s.by_severity.get(sev, 0) %}{% if n %}<span class="sev-{{ sev }}" style="width: {{ 100 * n / s.total_cases }}%" title="{{ sev }}: {{ n }}"></span>{% endif %}{% endfor %}
+    </div>
+    <div class="legend">
+      {% for sev in ["critical", "high", "medium", "low", "none"] %}<span><span class="dot sev-{{ sev }}"></span>{{ sev }} <b>{{ s.by_severity.get(sev, 0) }}</b></span>{% endfor %}
+    </div>
+  </section>
+  <section class="panel">
+    <h3>By regression type</h3>
+    {% if s.by_regression_type %}
+    <div class="bars" style="margin-top: 10px">
+      {% for t, n in s.by_regression_type.items() %}
+      <div class="bar"><code>{{ t }}</code><div class="track"><div class="fill" style="width: {{ 100 * n / max_type }}%"></div></div><span class="num">{{ n }}</span></div>
+      {% endfor %}
+    </div>
+    {% else %}<p class="muted">No regressions detected.</p>{% endif %}
+  </section>
+</div>
+
+<h2>Prompts</h2>
+<section class="panel">
+  <table id="prompts">
+    <thead><tr>
+      <th class="sortable" data-type="text">Prompt</th>
+      <th class="sortable num" data-type="num">Cases</th>
+      <th class="sortable num" data-type="num">Pass rate</th>
+      <th class="sortable" data-type="num">Worst</th>
+      <th>Regression types</th>
+      <th class="sortable num" data-type="num">Cost Δ</th>
+    </tr></thead>
+    <tbody>
+    {% for p in prompts %}
+      <tr>
+        <td data-v="{{ p.id }}"><a href="#p-{{ loop.index }}"><code>{{ p.id }}</code></a>{% if p.fixed %} <span class="tag">fix proposed</span>{% endif %}</td>
+        <td class="num" data-v="{{ p.total }}">{{ p.total }}</td>
+        <td class="num" data-v="{{ p.pass_rate }}">{{ "%.0f" | format(p.pass_rate * 100) }}%</td>
+        <td data-v="{{ p.sev_rank }}"><span class="pill {{ p.worst_severity }}">{{ p.worst_severity }}</span></td>
+        <td>{% for t, n in p.regression_types.items() %}<span class="tag">{{ t }} ×{{ n }}</span>{% endfor %}</td>
+        <td class="num" data-v="{{ p.cost_delta if p.cost_delta is not none else 0 }}">{{ p.cost_delta | pct }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+{% for p in prompts %}
+<details class="prompt panel" id="p-{{ loop.index }}" {% if p.worst_severity in ["high", "critical"] %}open{% endif %}>
+  <summary><span class="name">{{ p.id }}</span><span class="muted">{{ p.passed }}/{{ p.total }} passed</span> <span class="pill {{ p.worst_severity }}">{{ p.worst_severity }}</span></summary>
+  {% for c in p.cases %}
+  <div class="case">
+    <div class="case-head">
+      <span class="pill {{ c.severity }}">{{ c.severity }}</span>
+      <code class="muted">{{ c.id }}</code>
+      {% for t in c.types %}<span class="tag">{{ t }}</span>{% endfor %}
+      {% if c.fixed %}<span class="tag">fixed by auto-fix</span>{% endif %}
+      {% if c.repeats %}<span class="muted">repeats: {% for ok in c.repeats %}{{ "✓" if ok else "✗" }}{% endfor %}</span>{% endif %}
+      {% if c.detail %}<span class="muted">· {{ c.detail }}</span>{% endif %}
+    </div>
+    <div class="input">
+      {% if c.system %}<div><b>System</b> {{ c.system }}</div>{% endif %}
+      <div><b>User</b> {{ c.user }}</div>
+      {% if c.expected %}<div><b>Expected</b> {{ c.expected }}</div>{% endif %}
+    </div>
+    <div class="sbs">
+      {% for label, o in [("Baseline · " ~ s.from_model, c.baseline), ("Candidate · " ~ s.to_model, c.candidate)] %}
+      <div class="out">
+        <div class="h"><span>{{ label }}{% if o.source != "live" %} ({{ o.source }}){% endif %}</span><span>{% if o.latency is not none %}{{ "%.0f" | format(o.latency) }} ms · {% endif %}{{ o.tokens }}</span></div>
+        {% if o.error %}<pre class="err">{{ o.error }}</pre>{% else %}<pre>{{ o.text }}{% for t in o.tool_calls %}
+→ {{ t }}{% endfor %}</pre>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% if c.comparisons %}
+    <details class="comps"><summary class="muted">Comparator details ({{ c.comparisons | selectattr("passed", "equalto", false) | list | length }} failed of {{ c.comparisons | length }})</summary>
+      <table>
+        <thead><tr><th>Comparator</th><th class="num">Score</th><th>Result</th><th>Details</th></tr></thead>
+        <tbody>{% for cmp in c.comparisons %}
+          <tr><td><code>{{ cmp.name }}</code></td><td class="num">{{ "%.2f" | format(cmp.score) }}</td><td class="{{ 'ok' if cmp.passed else 'fail' }}">{{ "pass" if cmp.passed else "fail" }}</td><td><pre>{{ cmp.details | tojson_pretty }}</pre></td></tr>
+        {% endfor %}</tbody>
+      </table>
+      {% if c.notes %}<pre class="muted">notes: {{ c.notes | tojson_pretty }}</pre>{% endif %}
+    </details>
+    {% endif %}
+  </div>
+  {% endfor %}
+</details>
+{% endfor %}
+
+{% if fixes %}
+<h2>Auto-fix</h2>
+{% for f in fixes %}
+<section class="panel fix">
+  <div class="top">
+    <h3><code>{{ f.prompt_id }}</code></h3>
+    {% if f.resolved %}<span class="badge GO">resolved</span>{% elif f.improved %}<span class="badge GO_WITH_FIXES">partially fixed</span>{% else %}<span class="badge NO_GO">not fixed</span>{% endif %}
+  </div>
+  <div class="meta-row">
+    <span>Fix set: <b>{{ "%.0f" | format(f.before.fix_pass_rate * 100) }}% → {{ "%.0f" | format(f.after.fix_pass_rate * 100) }}%</b></span>
+    <span>Holdout: <b>{{ "%.0f" | format(f.before.holdout_pass_rate * 100) }}% → {{ "%.0f" | format(f.after.holdout_pass_rate * 100) }}%</b> ({{ f.after.holdout_regressions }} regressions)</span>
+    <span class="muted">{{ f.iterations }} iteration(s) · editing {{ f.kind }} prompt{% if f.source_path %} · <code>{{ f.source_path }}</code>{% endif %}</span>
+  </div>
+  {% if f.diagnosis %}<p><b>Diagnosis.</b> {{ f.diagnosis }}</p>{% endif %}
+  {% if f.rationale %}<p><b>Change.</b> {{ f.rationale }}</p>{% endif %}
+  {% if f.diff_lines %}<div class="diff">{% for kind, line in f.diff_lines %}<div class="{{ kind }}">{{ line }}</div>{% endfor %}</div>{% endif %}
+  {% if f.params %}<p class="muted">Suggested parameter changes: <code>{{ f.params | tojson }}</code></p>{% endif %}
+</section>
+{% endfor %}
+<p class="muted">Fixes are never applied automatically. Review them, then run <code>shiftwise apply {{ s.run_id }}</code>.</p>
+{% endif %}
+
+{% if optimize %}
+<h2>Cost optimisation</h2>
+<section class="panel">
+  {{ optimize.svg | safe }}
+  <table style="margin-top: 12px">
+    <thead><tr><th>Model</th><th class="num">Quality</th><th class="num">Pass rate</th><th class="num">Judge</th><th class="num">Cost</th><th class="num">vs baseline</th><th>Pareto</th></tr></thead>
+    <tbody>{% for r in optimize.rows %}
+      <tr><td><code>{{ r.model }}</code>{% if r.is_baseline %} <span class="tag">baseline</span>{% endif %}</td>
+      <td class="num">{{ "%.0f" | format(r.quality * 100) }}%</td><td class="num">{{ "%.0f" | format(r.pass_rate * 100) }}%</td>
+      <td class="num">{{ "%.2f" | format(r.judge_mean) if r.judge_mean is not none else "n/a" }}</td>
+      <td class="num">{{ r.cost_usd | money }}</td><td class="num">{{ "%.0f%%" | format(r.cost_ratio * 100) if r.cost_ratio is not none else "n/a" }}</td>
+      <td>{{ "★" if r.pareto else "" }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% if optimize.per_prompt %}
+  <h3 style="margin-top: 18px">Per-prompt routing</h3>
+  <table>
+    <thead><tr><th>Prompt</th><th>Recommended model</th><th>Why</th><th class="num">Monthly savings</th></tr></thead>
+    <tbody>{% for p in optimize.per_prompt %}
+      <tr><td><code>{{ p.prompt_id }}</code></td><td><code>{{ p.recommended }}</code></td><td>{{ p.reason }}</td><td class="num">{{ p.monthly_savings_usd | money if p.monthly_savings_usd is not none else "n/a" }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% if optimize.monthly_savings_usd is not none %}<p>Projected monthly savings with per-prompt routing: <b>{{ optimize.monthly_savings_usd | money }}</b></p>{% endif %}
+  {% endif %}
+</section>
+{% endif %}
+
+{% if s.notes %}
+<h2>Notes</h2>
+<section class="panel"><ul class="notes">{% for n in s.notes %}<li>{{ n }}</li>{% endfor %}</ul></section>
+{% endif %}
+
+<footer>Run <code>{{ s.run_id }}</code> · generated {{ generated }} by Shiftwise {{ version }} · runs locally, no telemetry</footer>
+</main>
+<script>
+document.querySelectorAll("table th.sortable").forEach(function (th) {
+  th.addEventListener("click", function () {
+    var table = th.closest("table"), tbody = table.tBodies[0];
+    var idx = Array.prototype.indexOf.call(th.parentNode.children, th);
+    var num = th.dataset.type === "num";
+    var dir = th.dataset.dir === "asc" ? -1 : 1;
+    th.dataset.dir = dir === 1 ? "asc" : "desc";
+    Array.from(tbody.rows).sort(function (a, b) {
+      var x = a.cells[idx].dataset.v, y = b.cells[idx].dataset.v;
+      if (num) { return (parseFloat(x) - parseFloat(y)) * dir; }
+      return x.localeCompare(y) * dir;
+    }).forEach(function (row) { tbody.appendChild(row); });
+  });
+});
+</script>
+</body>
+</html>

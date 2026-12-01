@@ -22,3 +22,10 @@ All notable changes to this project are documented here. Format: [Keep a Changel
   a hard budget guard.
 - `shiftwise ingest`, `shiftwise estimate`, `shiftwise run` and `shiftwise cache clear`.
 - Offline quickstart example in `examples/quickstart`.
+- Phase 3: all comparators (exact, json_valid, json_structure, json_schema, tool_calls, regex,
+  semantic, llm_judge with position swapping, length, refusal, latency, cost).
+- Regression classifier with configurable severities, non-determinism handling and
+  GO / GO_WITH_FIXES / NO_GO verdicts.
+- Self-contained HTML report (light/dark, sortable tables, side-by-side drill-down),
+  Markdown summary for PRs and full JSON results.
+- `shiftwise report <run_id>`.

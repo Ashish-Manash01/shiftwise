@@ -50,3 +50,30 @@ Places where the spec was ambiguous, and the simplest reasonable option chosen.
     `verdict.severity_overrides`, `providers.<name>.rate_limit_rps|max_retries|profiles|api|api_version|inference_geo`,
     `pricing` overrides and `judge_temperature`.
 17. **Latency:** providers measure wall time unless they report it (MockProvider simulates it).
+
+## Phase 3
+
+18. **`exact`** compares text after trimming surrounding whitespace (plus identical tool calls);
+    trailing newlines are noise, not a behaviour change.
+19. **No double counting:** `json_structure` skips unparseable output and `json_schema` defers
+    to `json_valid` when both are enabled, so one broken JSON reply is one `FORMAT_BROKEN`.
+20. **`json_structure`** compares type skeletons (keys, JSON types, nesting; list elements merged
+    so list length/order don't matter). Different values with the same shape pass.
+21. **Tool-call arguments** are "structurally equivalent" when keys match and values match after
+    normalisation (strings trimmed + lower-cased, ints == floats).
+22. **LLM judge scoring:** the judge scores both responses 0–10. The candidate's relative score is
+    `min(1, candidate / baseline)` per ordering, averaged over both orderings (position swap).
+    Pass threshold 0.7; below 0.4 → `high`, 0.4–0.7 → `medium`. A reference answer
+    (`expected_output`) is shown to the judge when present. Unparseable judge replies skip the
+    comparator for that case instead of counting as a regression.
+23. **Broken JSON on non-critical prompts is `high`**; on prompts tagged `critical` it's
+    `critical` (spec lists only the critical case explicitly).
+24. **Latency** fails only when *both* the ratio (>2x) and absolute delta (>500 ms) are exceeded,
+    and is skipped for logged baselines (their latency isn't comparable). **Cost** never fails;
+    it is informational.
+25. **Dropped sampling params (Appendix C.1):** when the candidate API dropped temperature/top_p/top_k
+    that the case set, `QUALITY_DROP` is downgraded one severity level and a note is added.
+26. **Errors on the baseline side** (e.g. a retired model with no logged output) are classified
+    `ERROR`/critical, because the case can't be verified.
+27. **Semantic embeddings** are called directly (not through the cache/budget); their cost is
+    negligible next to completions and isn't tracked.

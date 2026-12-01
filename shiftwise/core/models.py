@@ -166,6 +166,7 @@ class CaseResult(BaseModel):
     tags: list[str] = Field(default_factory=list)
     repeat_outcomes: list[bool] = Field(default_factory=list)
     fixed: bool = False
+    notes: dict[str, Any] = Field(default_factory=dict)
 
     @property
     def passed(self) -> bool:

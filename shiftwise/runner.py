@@ -12,11 +12,12 @@ from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, T
 
 from shiftwise.config import Config
 from shiftwise.core.budget import BudgetExceededError
-from shiftwise.core.models import ModelOutput, TestCase
+from shiftwise.core.classifier import summarize
+from shiftwise.core.models import CaseResult, ModelOutput, RunSummary, TestCase
 from shiftwise.core.replay import estimate_cost
-from shiftwise.pipeline import Context, build_context, replay_and_store
+from shiftwise.pipeline import Context, build_context, compare_all, replay_and_store
 from shiftwise.providers.base import MissingAPIKeyError, ProviderError
-from shiftwise.storage.db import new_run_id
+from shiftwise.storage.db import new_run_id, utcnow_iso
 
 EXIT_OK, EXIT_NO_GO, EXIT_USAGE, EXIT_BUDGET = 0, 1, 2, 3
 
@@ -146,5 +147,122 @@ async def _run_async(
     for note in result.notes:
         console.print(f"[dim]note:[/] {note}")
     ctx.db.update_run(run_id, status="replayed")
-    console.print(f"Stored outputs for run {run_id}. Spent ${ctx.budget.spent_usd:.4f}.")
-    return EXIT_OK
+
+    tally = {"pass": 0, "fail": 0}
+    with Progress(
+        TextColumn("[bold]Comparing"),
+        BarColumn(),
+        MofNCompleteColumn(),
+        TextColumn("[green]{task.fields[passed]} pass[/] [red]{task.fields[failed]} fail[/]"),
+        console=console,
+    ) as progress:
+        task = progress.add_task("compare", total=len(cases), passed=0, failed=0)
+
+        def on_result(r: CaseResult) -> None:
+            tally["pass" if r.passed else "fail"] += 1
+            progress.update(task, advance=1, passed=tally["pass"], failed=tally["fail"])
+
+        results = await compare_all(
+            ctx, cases, result.baselines, result.candidates[to], to, on_result=on_result
+        )
+    ctx.db.save_results(run_id, to, results)
+
+    fixes: list[dict[str, Any]] = []
+    if fix:
+        from shiftwise.agents.fixer import run_fixer
+
+        fixes = await run_fixer(ctx, run_id, cases, results, to, console=console)
+
+    summary = finalize(ctx, run_id, frm or "logs", to, results, cases, fixes, notes=result.notes)
+    print_summary(summary, console, ctx.cfg.base_dir)
+    return EXIT_NO_GO if summary.verdict == "NO_GO" else EXIT_OK
+
+
+def finalize(
+    ctx: Context,
+    run_id: str,
+    frm: str,
+    to: str,
+    results: list[CaseResult],
+    cases: list[TestCase],
+    fixes: list[dict[str, Any]],
+    notes: list[str] | None = None,
+) -> RunSummary:
+    """Summarize, decide the verdict, persist and write all reports."""
+    cfg = ctx.cfg
+    all_notes = list(notes or [])
+    if ctx.budget.unknown_cost_calls:
+        all_notes.append(
+            f"{ctx.budget.unknown_cost_calls} call(s) used models with no price entry; their cost is unknown."
+        )
+    dropped = sorted({p for r in results for p in r.notes.get("sampling_params_dropped", [])})
+    if dropped:
+        all_notes.append(
+            f"The candidate API dropped sampling params ({', '.join(dropped)}); quality drops on "
+            "those cases were downgraded one severity level."
+        )
+    mismatched = sorted(
+        {str(r.notes["model_mismatch"]) for r in results if r.notes.get("model_mismatch")}
+    )
+    if mismatched:
+        all_notes.append(
+            "Provider answered with a different model version: "
+            + ", ".join(mismatched)
+            + " (possible silent re-routing)."
+        )
+    from shiftwise.providers.pricing import tokenizer_factor
+
+    if tokenizer_factor(to) > tokenizer_factor(frm):
+        all_notes.append(
+            f"{to} uses a newer Anthropic tokenizer that produces ~30% more tokens for the same text: "
+            "a hidden cost of this migration."
+        )
+    summary = summarize(
+        run_id,
+        frm,
+        to,
+        results,
+        go_threshold=cfg.verdict.go_threshold,
+        notes=all_notes,
+        created_at=utcnow_iso(),
+    )
+    ctx.db.save_results(run_id, to, results)
+    ctx.db.update_run(run_id, status="done", summary=summary)
+    from shiftwise.report import ReportData, write_reports
+
+    write_reports(cfg.base_dir, ReportData(summary, results, {c.id: c for c in cases}, fixes))
+    return summary
+
+
+VERDICT_STYLE = {"GO": "bold green", "GO_WITH_FIXES": "bold yellow", "NO_GO": "bold red"}
+
+
+def print_summary(summary: RunSummary, console: Console, base: Any) -> None:
+    """Print the verdict, key numbers and per-prompt table."""
+    from rich.table import Table
+
+    from shiftwise.report import pct_delta, report_dir
+
+    s = summary
+    console.print()
+    console.print(
+        f"Verdict: [{VERDICT_STYLE[s.verdict]}]{s.verdict}[/]   pass rate {s.pass_rate:.0%} of {s.total_cases} cases"
+    )
+    cd = pct_delta(s.cost_candidate_usd, s.cost_baseline_usd)
+    console.print(
+        f"Cost ${s.cost_baseline_usd:.4f} -> ${s.cost_candidate_usd:.4f}"
+        + (f" ({cd:+.0%})" if cd is not None else "")
+        + f"   latency p50 {s.latency_p50_ms['baseline']:.0f} -> {s.latency_p50_ms['candidate']:.0f} ms"
+    )
+    table = Table(show_edge=False)
+    for col in ("prompt", "cases", "pass", "worst", "regressions"):
+        table.add_column(col)
+    for pid, p in s.by_prompt.items():
+        types = ", ".join(f"{k} x{v}" for k, v in p["regression_types"].items())
+        table.add_row(
+            pid, str(p["total"]), f"{p['pass_rate']:.0%}", p["worst_severity"], types or "-"
+        )
+    console.print(table)
+    out = report_dir(base, s.run_id)
+    console.print(f"Reports: {out / 'report.html'}")
+    console.print(f"         {out / 'report.md'}")

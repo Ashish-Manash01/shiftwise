@@ -295,6 +295,14 @@ under *Settings → Secrets and variables → Actions*. See
 [examples/github-workflow.yml](examples/github-workflow.yml) for a complete workflow, including a
 `shiftwise scan` job.
 
+## Claude Code skill
+
+[`skills/shiftwise-migrate`](skills/shiftwise-migrate/SKILL.md) teaches Claude Code to run a
+whole migration for you: scan for model ids, build the config and test cases, estimate cost, run
+with auto-fix, explain the verdict and apply fixes with your consent. Install it by copying the
+folder into `~/.claude/skills/` (or `.claude/skills/` in a project), then ask Claude something
+like "Is it safe to move this app from gpt-5 to gpt-6.1?"
+
 ## Troubleshooting
 
 | Problem | Fix |

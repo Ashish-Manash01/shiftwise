@@ -33,6 +33,12 @@ dependencies = [
   "google-genai>=1.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/Ashish-Manash01/shiftwise"
+Documentation = "https://github.com/Ashish-Manash01/shiftwise#readme"
+Issues = "https://github.com/Ashish-Manash01/shiftwise/issues"
+Changelog = "https://github.com/Ashish-Manash01/shiftwise/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
 local = ["sentence-transformers>=2.2"]
 tokens = ["tiktoken>=0.7"]

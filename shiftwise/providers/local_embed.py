@@ -1,4 +1,4 @@
-"""Optional local embeddings via ``sentence-transformers`` (``pip install shiftwise[local]``)."""
+"""Optional local embeddings via ``sentence-transformers`` (the ``shiftwise[local]`` extra)."""
 
 from __future__ import annotations
 
@@ -24,7 +24,8 @@ class LocalEmbeddingProvider(Provider):
                 from sentence_transformers import SentenceTransformer
             except ImportError as e:
                 raise ProviderError(
-                    "Local embeddings need the optional extra: pip install 'shiftwise[local]'"
+                    "Local embeddings need the optional extra: pip install "
+                    "'shiftwise[local] @ git+https://github.com/Ashish-Manash01/shiftwise'"
                 ) from e
             self._models[model] = SentenceTransformer(model)
         vectors = self._models[model].encode(texts)

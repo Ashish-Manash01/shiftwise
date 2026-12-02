@@ -31,8 +31,10 @@ inputs:
     description: Python version to use
     default: "3.12"
   shiftwise-version:
-    description: pip requirement for Shiftwise (e.g. "shiftwise==0.1.0"); "." installs from this repo
-    default: shiftwise
+    description: >-
+      Where to install Shiftwise from. "." (default) installs the exact version of this action;
+      otherwise any pip requirement, e.g. "shiftwise==0.1.0" once published to PyPI
+    default: "."
   comment:
     description: Post or update a PR comment with the Markdown summary (needs pull-requests write)
     default: "true"

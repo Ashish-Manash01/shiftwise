@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+### Added
+- Claude Code skill `skills/shiftwise-migrate` that drives a full migration with Shiftwise,
+  plus a SkillHQ listing guide in `docs/skillhq-listing.md`.
+
 ## [0.1.1] - 2026-12-02
 
 ### Fixed

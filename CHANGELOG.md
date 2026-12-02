@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-02
+
+### Fixed
+- File paths in CLI output are never hard-wrapped (long paths were split across lines,
+  breaking copy-paste; caught by macOS CI).
+
+### Changed
+- Install instructions use GitHub (`pip install "git+https://github.com/Ashish-Manash01/shiftwise"`)
+  until the package is on PyPI; the GitHub Action installs its own version by default.
+- README: how-it-works, step-by-step guide for real apps, reading results, troubleshooting.
+
+## [0.1.0] - 2026-12-02
+
 ### Added
 - Phase 1: project scaffold (`pyproject.toml`, ruff, mypy, pytest, CI workflow).
 - Core pydantic data models (`TestCase`, `ModelOutput`, `CaseResult`, `RunSummary`, ...).

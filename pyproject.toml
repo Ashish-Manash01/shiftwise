@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "shiftwise"
-version = "0.1.0"
+version = "0.1.1"
 description = "Switch LLMs safely. Replay, compare, auto-fix, ship."
 readme = "README.md"
 license = "Apache-2.0"

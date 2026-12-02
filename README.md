@@ -280,7 +280,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Ashish-Manash01/shiftwise@v0.1.0
+      - uses: Ashish-Manash01/shiftwise@v0.1.1
         with:
           config: shiftwise.yaml
           fail-on: no_go        # or high | critical

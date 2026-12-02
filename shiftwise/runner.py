@@ -265,5 +265,5 @@ def print_summary(summary: RunSummary, console: Console, base: Any) -> None:
         )
     console.print(table)
     out = report_dir(base, s.run_id)
-    console.print(f"Reports: {out / 'report.html'}")
-    console.print(f"         {out / 'report.md'}")
+    console.print(f"Reports: {out / 'report.html'}", soft_wrap=True)
+    console.print(f"         {out / 'report.md'}", soft_wrap=True)

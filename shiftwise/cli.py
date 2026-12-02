@@ -140,8 +140,8 @@ def init(
         write_example_cases(cases_path)
     changed = ensure_gitignore(directory)
 
-    console.print(f"[green]Created[/] {cfg_path}")
-    console.print(f"[green]Created[/] {cases_path}" if cases_path.exists() else "")
+    console.print(f"[green]Created[/] {cfg_path}", soft_wrap=True)
+    console.print(f"[green]Created[/] {cases_path}" if cases_path.exists() else "", soft_wrap=True)
     if changed:
         console.print("[green]Added[/] .shiftwise/ to .gitignore")
     console.print("\nNext: [bold]shiftwise estimate[/] then [bold]shiftwise run[/]")
@@ -280,7 +280,7 @@ def ingest_cmd(
         + ", ".join(f"{k} ({v})" for k, v in by_prompt.most_common(10))
     )
     console.print(f"  {with_baseline} case(s) include a logged baseline output")
-    console.print(f"[green]Wrote[/] {out}")
+    console.print(f"[green]Wrote[/] {out}", soft_wrap=True)
 
 
 def _redact(cfg: Config, cases: list) -> list:  # type: ignore[type-arg]
@@ -436,7 +436,7 @@ def report(
     )
     paths = write_reports(cfg.base_dir, data, FORMATS if fmt == "all" else (fmt,))
     for p in paths.values():
-        console.print(f"[green]Wrote[/] {p}")
+        console.print(f"[green]Wrote[/] {p}", soft_wrap=True)
     if fmt in ("md",):
         console.print(paths["md"].read_text(encoding="utf-8"), markup=False, highlight=False)
     if open_report and "html" in paths:
@@ -496,7 +496,7 @@ def fix(
     )
     print_summary(summary, console, cfg.base_dir)
     for f in fixes:
-        console.print(f"Fix proposal: {f['fix_file']}")
+        console.print(f"Fix proposal: {f['fix_file']}", soft_wrap=True)
     raise typer.Exit(EXIT_NO_GO if summary.verdict == "NO_GO" else EXIT_OK)
 
 
@@ -531,7 +531,7 @@ def apply(
         except ApplyError as e:
             console.print(f"[yellow]Can't apply automatically:[/] {e}")
             if f.get("improved"):
-                console.print(f"Proposed prompt saved in {f.get('fix_file')}")
+                console.print(f"Proposed prompt saved in {f.get('fix_file')}", soft_wrap=True)
             continue
         if f.get("diff"):
             console.print(Syntax(f["diff"], "diff", theme="ansi_dark", word_wrap=True))
@@ -547,7 +547,7 @@ def apply(
             f["applied"] = True
             db.save_fix(rid, f["prompt_id"], f)
             applied += 1
-            console.print(f"[green]Updated[/] {plan.path}")
+            console.print(f"[green]Updated[/] {plan.path}", soft_wrap=True)
         else:
             console.print("Skipped.")
     console.print(f"\nApplied {applied} of {len(fixes)} fix(es).")
@@ -691,7 +691,7 @@ def optimize(
         cfg.base_dir, ReportData(summary, best_results, {c.id: c for c in loaded}, [], data)
     )
     html = report_dir(cfg.base_dir, run_id) / "report.html"
-    console.print(f"Report (detail for best candidate {best}): {html}")
+    console.print(f"Report (detail for best candidate {best}): {html}", soft_wrap=True)
     if open_report:
         import webbrowser
 

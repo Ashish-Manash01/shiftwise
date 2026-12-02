@@ -23,7 +23,7 @@ your machine.
 - [Step-by-step: migrating a real app](#step-by-step-migrating-a-real-app)
 - [Reading the results](#reading-the-results)
 - [Features](#features) · [Providers](#supported-providers) · [Commands](#commands)
-- [Configuration](#configuration) · [Privacy](#privacy) · [CI](#ci-github-action)
+- [Configuration](#configuration) · [Privacy](#privacy) · [CI](#ci-github-action) · [Claude Code skill](#claude-code-skill)
 - [Troubleshooting](#troubleshooting) · [Roadmap](#roadmap) · [Contributing](#contributing)
 
 ## Why
@@ -299,9 +299,27 @@ under *Settings → Secrets and variables → Actions*. See
 
 [`skills/shiftwise-migrate`](skills/shiftwise-migrate/SKILL.md) teaches Claude Code to run a
 whole migration for you: scan for model ids, build the config and test cases, estimate cost, run
-with auto-fix, explain the verdict and apply fixes with your consent. Install it by copying the
-folder into `~/.claude/skills/` (or `.claude/skills/` in a project), then ask Claude something
-like "Is it safe to move this app from gpt-5 to gpt-6.1?"
+with auto-fix, explain the verdict and apply fixes with your consent.
+
+**Install from [SkillHQ](https://skillhq.dev/skills/manash)** (paid listing, supports the project):
+
+```bash
+skillhq install manash/shiftwise-migrate
+```
+
+**Or install from this repo** (free): copy the folder into `~/.claude/skills/` (all projects) or
+`.claude/skills/` (one project).
+
+```bash
+git clone https://github.com/Ashish-Manash01/shiftwise
+cp -r shiftwise/skills/shiftwise-migrate ~/.claude/skills/
+```
+
+Then ask Claude Code, in a project that calls an LLM: *"Is it safe to move this app from gpt-5 to
+gpt-6.1?"* With no API keys, ask for the offline demo instead.
+
+Maintainers: publishing and updating the SkillHQ listing is covered in
+[docs/skillhq-listing.md](docs/skillhq-listing.md).
 
 ## Troubleshooting
 

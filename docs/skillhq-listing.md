@@ -1,18 +1,72 @@
 # Listing the Shiftwise skill on SkillHQ
 
-The skill is in [`skills/shiftwise-migrate/`](../skills/shiftwise-migrate/): `SKILL.md` plus two
+The skill is in [`skills/shiftwise-migrate/`](../skills/shiftwise-migrate/): `SKILL.md`, `README.md` and two
 reference files. These are the steps and copy for listing it on [SkillHQ](https://skillhq.dev/),
 a marketplace for Claude Code skills.
 
-## Before you submit
+## Publish from the command line
 
-- [ ] Confirm SkillHQ's current submission rules, pricing range and payout share on their site.
-      (When this was written, their site said €2–€50 per skill and an 80–85% creator share.)
+The listing is live at [skillhq.dev/skills/manash](https://skillhq.dev/skills/manash) (€9,
+category `development`). These are the steps that published it.
+
+1. **Get the repo.** Any local clone works; the listing doesn't depend on it afterwards.
+
+   ```bash
+   git clone https://github.com/Ashish-Manash01/shiftwise
+   cd shiftwise
+   ```
+
+2. **Install the SkillHQ CLI and log in.** Follow the install command on
+   [skillhq.dev/become-seller](https://skillhq.dev/become-seller), then check `skillhq --help` for
+   the login command.
+
+3. **Validate.** Expect "Ready to publish!" and 4 files (`SKILL.md`, `README.md` and two
+   reference files).
+
+   ```bash
+   skillhq validate ./skills/shiftwise-migrate
+   ```
+
+4. **Publish.** `--price` and `--category` are required.
+
+   ```bash
+   skillhq publish ./skills/shiftwise-migrate --price 9 --category development
+   ```
+
+5. **Ship an update** after changing the skill (merge to `main` first):
+
+   ```bash
+   git pull
+   skillhq publish ./skills/shiftwise-migrate --update
+   ```
+
+### Errors seen while publishing
+
+| Error | Fix |
+|---|---|
+| `required option '--price <amount>' not specified` | Add `--price 9` (or the price you want) |
+| `required option '--category <category>' not specified` | Add `--category development` |
+| `README.md not found at root or in a single top-level directory` | The skill folder needs `README.md`; `git pull` to get it |
+
+### Deleting the local copy
+
+The SkillHQ listing and the GitHub repo don't depend on your local folder. Before deleting it,
+check that `git status` shows no changes of your own and everything is merged to `main`. Then,
+on Windows `cmd`:
+
+```bash
+cd C:\Users\<you>
+rmdir /s /q shiftwise
+```
+
+Clone again whenever you need to ship an update.
+
+## Before re-listing or editing the listing
+
 - [ ] Test the skill: copy `skills/shiftwise-migrate/` to `~/.claude/skills/` and ask Claude Code
       "Is it safe to move this app from gpt-5 to gpt-6.1?" in a project that calls an LLM.
-- [ ] Run the offline demo once more (`examples/quickstart`) so the screenshots are current.
-- [ ] Take two screenshots: the terminal verdict table, and the HTML report.
-- [ ] Decide the price (see below).
+- [ ] Run the offline demo (`examples/quickstart`) so screenshots are current.
+- [ ] Screenshots: the terminal verdict table, and the HTML report.
 
 ## Listing copy
 
